@@ -1,0 +1,170 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// === ANAGRAFICHE ===
+
+model Host {
+  id          String      @id @default(cuid())
+  name        String
+  email       String?
+  phone       String?
+  notes       String?
+  apartments  Apartment[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model Apartment {
+  id              String         @id @default(cuid())
+  name            String
+  address         String
+  zone            String?
+  maxGuests       Int            @default(2)
+  hostId          String
+  host            Host           @relation(fields: [hostId], references: [id])
+  icalUrls        IcalUrl[]
+  kit             KitItem[]
+  bookings        Booking[]
+  cleanings       Cleaning[]
+  stockItems      LinenStock[]
+  cleanerNotes    String?
+  active          Boolean        @default(true)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([hostId])
+  @@index([zone])
+}
+
+model IcalUrl {
+  id           String     @id @default(cuid())
+  apartmentId  String
+  apartment    Apartment  @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  source       String
+  url          String
+  lastSyncedAt DateTime?
+  lastEtag     String?
+  active       Boolean    @default(true)
+
+  @@index([apartmentId])
+}
+
+// === KIT BIANCHERIA ===
+
+enum LinenType {
+  LENZUOLO_SINGOLO
+  LENZUOLO_MATRIMONIALE
+  LENZUOLO_FRANCESE
+  FEDERA
+  COPRIPIUMINO_SINGOLO
+  COPRIPIUMINO_MATRIMONIALE
+  ASCIUGAMANO_DOCCIA
+  ASCIUGAMANO_VISO
+  ASCIUGAMANO_BIDET
+  SCENDIBAGNO
+  TORCIONE_CUCINA
+}
+
+model KitItem {
+  id            String     @id @default(cuid())
+  apartmentId   String
+  apartment     Apartment  @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  linenType     LinenType
+  quantity      Int
+
+  @@unique([apartmentId, linenType])
+}
+
+model LinenStock {
+  id            String     @id @default(cuid())
+  apartmentId   String
+  apartment     Apartment  @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  linenType     LinenType
+  quantity      Int        @default(0)
+  updatedAt     DateTime   @updatedAt
+
+  @@unique([apartmentId, linenType])
+}
+
+// === PRENOTAZIONI E PULIZIE ===
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+model Booking {
+  id             String         @id @default(cuid())
+  apartmentId    String
+  apartment      Apartment      @relation(fields: [apartmentId], references: [id])
+  externalUid    String         @unique
+  source         String
+  checkIn        DateTime
+  checkOut       DateTime
+  numGuests      Int?
+  status         BookingStatus  @default(CONFIRMED)
+  rawSummary     String?
+  rawDescription String?
+  lastModified   DateTime?
+  cleaning       Cleaning?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([apartmentId, checkOut])
+}
+
+enum CleaningStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  MISSED
+}
+
+model Cleaner {
+  id         String     @id @default(cuid())
+  name       String
+  phone      String     @unique
+  active     Boolean    @default(true)
+  cleanings  Cleaning[]
+  createdAt  DateTime   @default(now())
+}
+
+model Cleaning {
+  id               String          @id @default(cuid())
+  apartmentId      String
+  apartment        Apartment       @relation(fields: [apartmentId], references: [id])
+  bookingId        String?         @unique
+  booking          Booking?        @relation(fields: [bookingId], references: [id])
+  cleanerId        String?
+  cleaner          Cleaner?        @relation(fields: [cleanerId], references: [id])
+  scheduledFor     DateTime
+  startedAt        DateTime?
+  completedAt      DateTime?
+  status           CleaningStatus  @default(SCHEDULED)
+  photoBathroomUrl String?
+  photoKitchenUrl  String?
+  notes            String?
+  movements        LinenMovement[]
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([scheduledFor])
+  @@index([cleanerId, scheduledFor])
+}
+
+model LinenMovement {
+  id          String     @id @default(cuid())
+  cleaningId  String
+  cleaning    Cleaning   @relation(fields: [cleaningId], references: [id], onDelete: Cascade)
+  linenType   LinenType
+  qtyIn       Int        @default(0)
+  qtyOut      Int        @default(0)
+  createdAt   DateTime   @default(now())
+}
