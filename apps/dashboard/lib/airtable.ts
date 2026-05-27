@@ -1,0 +1,129 @@
+import Airtable, { type FieldSet, type Record as AirtableRecord } from "airtable"
+
+import {
+  ICAL_SOURCES,
+  LINEN_KEYS,
+  type IcalSourceKey,
+  type LinenKey,
+} from "@/lib/schemas/apartment"
+
+type AirtableEnv = {
+  token: string
+  baseId: string
+  apartmentsTable: string
+  cleanersTable: string
+}
+
+function readEnv(): AirtableEnv {
+  const token = process.env.AIRTABLE_TOKEN
+  const baseId = process.env.AIRTABLE_BASE_ID
+  const apartmentsTable = process.env.AIRTABLE_TABLE_APARTMENTS
+  const cleanersTable = process.env.AIRTABLE_TABLE_CLEANERS
+  if (!token || !baseId || !apartmentsTable || !cleanersTable) {
+    throw new Error(
+      "Airtable env vars mancanti (AIRTABLE_TOKEN, AIRTABLE_BASE_ID, AIRTABLE_TABLE_APARTMENTS, AIRTABLE_TABLE_CLEANERS)",
+    )
+  }
+  return { token, baseId, apartmentsTable, cleanersTable }
+}
+
+let cachedBase: ReturnType<Airtable["base"]> | null = null
+let cachedEnv: AirtableEnv | null = null
+
+function getBase() {
+  if (!cachedBase || !cachedEnv) {
+    cachedEnv = readEnv()
+    cachedBase = new Airtable({ apiKey: cachedEnv.token }).base(cachedEnv.baseId)
+  }
+  return { base: cachedBase, env: cachedEnv }
+}
+
+export type ApartmentFields = Partial<FieldSet>
+
+export const LINEN_AIRTABLE_COLUMN: Record<LinenKey, string> = {
+  LENZUOLO_MATRIMONIALE: "Lenz. Matrim. 240x300",
+  LENZUOLO_FRANCESE: "Lenz. Francese 180x200",
+  LENZUOLO_SINGOLO: "Lenz. Singolo 160x300",
+  FEDERA: "Federa 180x200",
+  COPRIPIUMINO_MATRIMONIALE: "Copripiumino Matrim.",
+  COPRIPIUMINO_SINGOLO: "Copripiumino Singolo",
+  ASCIUGAMANO_DOCCIA: "Asciug. Doccia 100x150",
+  ASCIUGAMANO_VISO: "Asciug. Viso 60x100",
+  ASCIUGAMANO_BIDET: "Asciug. Bidet 40x60",
+  SCENDIBAGNO: "Scendibagno 50x70",
+  TORCIONE_CUCINA: "Torcioni Cucina",
+  CARTA_IGIENICA: "Carta Igienica",
+}
+
+export const ICAL_AIRTABLE_COLUMN: Record<IcalSourceKey, string> = {
+  BOOKING: "ical booking",
+  GUESTY: "ical guesty",
+  AIRBNB: "ical airbnb",
+  KROSSBOOKING: "ical krossbooking",
+  LODGIFY: "ical lodgify",
+}
+
+export type ApartmentPayload = {
+  name: string
+  address: string
+  bnbCode: string
+  cleanerNotes?: string | null
+  hostName: string
+  hostEmail?: string | null
+  hostPhone?: string | null
+  zoneName?: string | null
+  kit: Record<LinenKey, number>
+  icalUrls: Record<IcalSourceKey, string>
+}
+
+export function buildAirtableFields(p: ApartmentPayload): ApartmentFields {
+  const fields: ApartmentFields = {
+    Indirizzo: p.address,
+    Cliente: p.hostName,
+    BnB: p.bnbCode,
+  }
+  if (p.hostEmail != null) fields.Email = p.hostEmail
+  if (p.hostPhone != null) fields.Telefono = p.hostPhone
+  if (p.zoneName != null) fields.Zona = p.zoneName
+  if (p.cleanerNotes != null) fields.Note = p.cleanerNotes
+
+  for (const key of LINEN_KEYS) {
+    fields[LINEN_AIRTABLE_COLUMN[key]] = p.kit[key]
+  }
+  for (const key of ICAL_SOURCES) {
+    const value = p.icalUrls[key]
+    fields[ICAL_AIRTABLE_COLUMN[key]] = value.length > 0 ? value : ""
+  }
+  return fields
+}
+
+export async function updateApartment(
+  airtableId: string,
+  fields: ApartmentFields,
+): Promise<AirtableRecord<FieldSet>> {
+  const { base, env } = getBase()
+  return base(env.apartmentsTable).update(airtableId, fields, { typecast: true })
+}
+
+export async function createApartment(
+  fields: ApartmentFields,
+): Promise<AirtableRecord<FieldSet>> {
+  const { base, env } = getBase()
+  return base(env.apartmentsTable).create(fields, { typecast: true })
+}
+
+/**
+ * "Archivia" un appartamento valorizzando la colonna Airtable "Status" = "Archived".
+ * Richiede che la base Airtable abbia una colonna single-select chiamata "Status" con
+ * almeno l'opzione "Archived". Se la colonna non esiste, Airtable risponderà 422.
+ */
+export async function archiveApartment(
+  airtableId: string,
+): Promise<AirtableRecord<FieldSet>> {
+  const { base, env } = getBase()
+  return base(env.apartmentsTable).update(
+    airtableId,
+    { Status: "Archived" },
+    { typecast: true },
+  )
+}
