@@ -1,6 +1,6 @@
 # @bnb-ops/workers
 
-Worker scheduler che sincronizza Airtable → Postgres ogni 10 minuti.
+Worker scheduler che sincronizza Airtable → Postgres ogni ora.
 
 ## Componenti
 
@@ -25,7 +25,7 @@ Opzionali:
 
 | Var | Default | Note |
 |---|---|---|
-| `SYNC_SCHEDULE` | `*/10 * * * *` | Cron expression. `* * * * *` = ogni minuto (test). |
+| `SYNC_SCHEDULE` | `0 * * * *` | Cron expression. Default = ogni ora al minuto 0. `* * * * *` = ogni minuto (test). |
 | `HEALTH_PORT` | `3001` | Porta HTTP per `/health` |
 | `LOG_LEVEL` | `info` | pino: `trace\|debug\|info\|warn\|error` |
 | `SYNC_ON_STARTUP` | `false` | Se `true`, lancia un sync subito all'avvio (prima del primo tick cron) |
@@ -47,7 +47,7 @@ Esempio output:
 ```json
 {
   "status": "ok",
-  "schedule": "*/10 * * * *",
+  "schedule": "0 * * * *",
   "isRunning": false,
   "runCount": 5,
   "lastSync": {

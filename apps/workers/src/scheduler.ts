@@ -5,7 +5,7 @@ import { runSync, prisma, type SyncResult } from './airtable-sync.js';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 
-const SYNC_SCHEDULE = process.env.SYNC_SCHEDULE ?? '*/10 * * * *';
+const SYNC_SCHEDULE = process.env.SYNC_SCHEDULE ?? '0 * * * *';
 const HEALTH_PORT = Number.parseInt(process.env.HEALTH_PORT ?? '3001', 10);
 const SHUTDOWN_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -23,7 +23,7 @@ let isRunning = false;
 let lastSync: SyncLog | null = null;
 let runCount = 0;
 
-async function tick(trigger: 'cron' | 'startup') {
+async function tick(trigger: 'cron' | 'startup' | 'manual') {
   if (isRunning) {
     logger.warn({ event: 'sync.skip', trigger }, 'previous sync still running — skipping this tick');
     return;
@@ -84,6 +84,21 @@ const server = http.createServer((req, res) => {
     );
     return;
   }
+
+  if (req.method === 'POST' && req.url === '/sync') {
+    if (isRunning) {
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Sync già in corso' }));
+      return;
+    }
+    const triggeredAt = new Date().toISOString();
+    logger.info({ event: 'sync.trigger.http' }, '🔁 Sync triggered manually via HTTP');
+    void tick('manual');
+    res.writeHead(202, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'started', triggeredAt }));
+    return;
+  }
+
   res.writeHead(404);
   res.end();
 });

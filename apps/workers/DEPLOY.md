@@ -50,7 +50,7 @@ In **Variables**, aggiungi (copia dai valori in `apps/workers/.env` locale):
 | `AIRTABLE_BASE_ID` | `appJT4ALUAi1YhvD8` |
 | `AIRTABLE_TABLE_APARTMENTS` | `tblDauEiuRaAPcGFe` |
 | `AIRTABLE_TABLE_CLEANERS` | `tblN38RUsG7w7ybvy` |
-| `SYNC_SCHEDULE` | `*/10 * * * *` (default OK, override per debug) |
+| `SYNC_SCHEDULE` | `0 * * * *` (default = ogni ora, override per debug) |
 | `LOG_LEVEL` | `info` |
 | `PORT` | Railway lo imposta automaticamente. Lo scheduler legge `HEALTH_PORT` con default 3001 — se vuoi che Railway routhi l'healthcheck, setta `HEALTH_PORT=$PORT` |
 
@@ -75,10 +75,10 @@ Dopo il primo deploy, in **Deployments**:
 1. Status deve diventare `Active`.
 2. Apri **Logs**. Cerca queste linee (formato pino JSON):
    ```json
-   {"event":"scheduler.start","schedule":"*/10 * * * *","msg":"scheduler armed with \"*/10 * * * *\""}
+   {"event":"scheduler.start","schedule":"0 * * * *","msg":"scheduler armed with \"0 * * * *\""}
    {"event":"health.listen","port":3001,"msg":"health server listening on :3001/health"}
    ```
-3. Al prossimo boundary `*/10` minuti vedi:
+3. Al prossimo boundary orario (minuto 0) vedi:
    ```json
    {"event":"sync.start","trigger":"cron","runCount":1,"msg":"sync started"}
    ...
@@ -115,7 +115,7 @@ Prima di committare a main, crea un environment separato in Railway:
 
 ## Costi
 
-Per un worker con ~3 min di CPU ogni 10 min (~30% utilizzo) e ~150 MB memoria:
+Per un worker con ~3 min di CPU ogni 60 min (~5% utilizzo) e ~150 MB memoria:
 - Hobby plan: ~$3-5/mese (rientra nel credito $5 incluso).
 - Più traffico = più costo. Tieni d'occhio l'usage nel mese in **Project → Usage**.
 
@@ -126,4 +126,4 @@ Per un worker con ~3 min di CPU ogni 10 min (~30% utilizzo) e ~150 MB memoria:
 | Build fallisce su `prisma generate` | Verifica `DATABASE_URL` presente in build args (Prisma può richiederlo). Spostalo a runtime se possibile. |
 | Healthcheck timeout | `HEALTH_PORT` non match `PORT` Railway. Vedi sezione 3. |
 | `sync.error` ricorrente con `P1017` | DB pausato o credenziali scadute. Controlla Supabase dashboard. |
-| `sync.skip` continuo | Sync precedente impiegando >10 min. Verifica latenza Postgres o aumenta `SYNC_SCHEDULE`. |
+| `sync.skip` continuo | Sync precedente impiegando >1h. Verifica latenza Postgres o aumenta `SYNC_SCHEDULE`. |
