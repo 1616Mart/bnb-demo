@@ -24,9 +24,9 @@ import { cn } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
 
-const GROUP_BADGE_CLASS: Record<string, string> = {
-  CONTRATTI: "bg-emerald-100 text-emerald-700 hover:bg-emerald-100",
-  BLACK: "bg-slate-200 text-slate-700 hover:bg-slate-200",
+function groupBadgeVariant(group: string | null): "info" | "neutral" {
+  if (group === "CONTRATTI") return "info"
+  return "neutral"
 }
 
 export default async function CleanerDetailPage({
@@ -39,9 +39,7 @@ export default async function CleanerDetailPage({
   const [cleaner, zoneOptions] = await Promise.all([
     prisma.cleaner.findUnique({
       where: { id },
-      include: {
-        zones: { include: { zone: true } },
-      },
+      include: { zones: { include: { zone: true } } },
     }),
     prisma.zone.findMany({
       orderBy: { name: "asc" },
@@ -72,15 +70,29 @@ export default async function CleanerDetailPage({
   )
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/cleaners"
-          className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-        >
-          <ArrowLeft className="size-4" />
-          Indietro
-        </Link>
+    <div className="mx-auto max-w-7xl space-y-6">
+      <Link
+        href="/cleaners"
+        className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-3")}
+      >
+        <ArrowLeft className="size-4" />
+        Indietro
+      </Link>
+
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-2">
+          <h1 className="page-title">{cleaner.name}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            {cleaner.cleanerGroup ? (
+              <Badge variant={groupBadgeVariant(cleaner.cleanerGroup)}>
+                {CLEANER_GROUP_LABELS[
+                  cleaner.cleanerGroup as keyof typeof CLEANER_GROUP_LABELS
+                ] ?? cleaner.cleanerGroup}
+              </Badge>
+            ) : null}
+            {!cleaner.active ? <Badge variant="error">Archiviato</Badge> : null}
+          </div>
+        </div>
         <CleanerDetailActions
           cleanerId={cleaner.id}
           cleanerName={cleaner.name}
@@ -88,32 +100,6 @@ export default async function CleanerDetailPage({
           initialValues={formInitial}
           redirectAfterDelete="/cleaners"
         />
-      </div>
-
-      <header className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight">{cleaner.name}</h1>
-          {cleaner.cleanerGroup ? (
-            <Badge
-              className={cn(
-                GROUP_BADGE_CLASS[cleaner.cleanerGroup] ??
-                  "bg-slate-200 text-slate-700",
-              )}
-            >
-              {CLEANER_GROUP_LABELS[
-                cleaner.cleanerGroup as keyof typeof CLEANER_GROUP_LABELS
-              ] ?? cleaner.cleanerGroup}
-            </Badge>
-          ) : null}
-          {!cleaner.active ? (
-            <Badge
-              variant="outline"
-              className="border-destructive/50 text-destructive"
-            >
-              Archiviato
-            </Badge>
-          ) : null}
-        </div>
       </header>
 
       <Tabs defaultValue="info">
@@ -122,16 +108,14 @@ export default async function CleanerDetailPage({
           <TabsTrigger value="pulizie">Pulizie</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="info" className="mt-4">
+        <TabsContent value="info">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Dati cleaner</CardTitle>
-              <CardDescription>
-                Dati sincronizzati da Airtable
-              </CardDescription>
+              <CardTitle>Dati cleaner</CardTitle>
+              <CardDescription>Dati sincronizzati da Airtable</CardDescription>
             </CardHeader>
             <CardContent>
-              <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
                 <Field label="Nome" value={cleaner.name} />
                 <Field label="Telefono" value={cleaner.phone} />
                 <Field
@@ -160,7 +144,7 @@ export default async function CleanerDetailPage({
                     ) : (
                       <div className="flex flex-wrap gap-1">
                         {sortedZones.map((cz) => (
-                          <Badge key={cz.id} variant="outline">
+                          <Badge key={cz.id} variant="neutral">
                             {cz.zone.name}
                           </Badge>
                         ))}
@@ -173,10 +157,10 @@ export default async function CleanerDetailPage({
           </Card>
         </TabsContent>
 
-        <TabsContent value="pulizie" className="mt-4">
+        <TabsContent value="pulizie">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Pulizie</CardTitle>
+              <CardTitle>Pulizie</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground">

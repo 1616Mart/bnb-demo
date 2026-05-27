@@ -1,17 +1,8 @@
 import Link from "next/link"
 import { ArrowRight, MapPin } from "lucide-react"
 
-import { buttonVariants } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { prisma } from "@/lib/prisma"
-import { cn } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
 
@@ -26,16 +17,16 @@ export default async function ZonesPage() {
   })
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-7xl space-y-6">
       <header className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight">Zone</h1>
+        <h1 className="page-title">Zone</h1>
         <p className="text-sm text-muted-foreground">
           {zones.length} zone gestite dal sync Airtable (sola lettura)
         </p>
       </header>
 
       {zones.length === 0 ? (
-        <div className="rounded-md border border-dashed p-12 text-center text-sm text-muted-foreground">
+        <div className="rounded-xl border border-dashed border-border bg-card-muted p-12 text-center text-sm text-muted-foreground">
           Nessuna zona configurata. Lancia il sync da Airtable.
         </div>
       ) : (
@@ -44,33 +35,39 @@ export default async function ZonesPage() {
             const aptCount = zone._count.apartments
             const cleanerCount = zone._count.cleaners
             return (
-              <Card key={zone.id}>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-base font-semibold">
-                    {zone.name}
-                  </CardTitle>
-                  <MapPin className="size-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-3xl font-bold">{aptCount}</div>
-                  <CardDescription>
-                    appartament{aptCount === 1 ? "o" : "i"} · {cleanerCount}{" "}
-                    cleaner
-                  </CardDescription>
-                </CardContent>
-                <CardFooter>
-                  <Link
-                    href={`/zones/${zone.id}`}
-                    className={cn(
-                      buttonVariants({ variant: "outline", size: "sm" }),
-                      "w-full",
-                    )}
-                  >
-                    Vedi dettaglio
-                    <ArrowRight className="size-4" />
-                  </Link>
-                </CardFooter>
-              </Card>
+              <Link
+                key={zone.id}
+                href={`/zones/${zone.id}`}
+                className="group"
+              >
+                <Card className="transition-shadow hover:shadow-md">
+                  <CardContent className="p-6">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0 space-y-2">
+                        <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          Zona
+                        </div>
+                        <div className="text-xl font-semibold tracking-tight">
+                          {zone.name}
+                        </div>
+                      </div>
+                      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-red text-white">
+                        <MapPin className="size-5" />
+                      </div>
+                    </div>
+                    <div className="mt-6 flex items-end justify-between gap-4">
+                      <div>
+                        <div className="text-3xl font-bold">{aptCount}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {aptCount === 1 ? "appartamento" : "appartamenti"} ·{" "}
+                          {cleanerCount} cleaner
+                        </div>
+                      </div>
+                      <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-1" />
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
             )
           })}
         </div>

@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
+import { usePathname } from "next/navigation"
 import { Loader2, RefreshCw } from "lucide-react"
 import { formatDistanceToNow } from "date-fns"
 import { it } from "date-fns/locale"
@@ -8,7 +9,6 @@ import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
 
 type SyncStatus = {
   offline: boolean
@@ -27,9 +27,24 @@ type SyncStatus = {
 }
 
 const POLL_INTERVAL_MS = 30_000
-const FRESH_THRESHOLD_MS = 2 * 60 * 60 * 1000 // 2h
+const FRESH_THRESHOLD_MS = 2 * 60 * 60 * 1000
+
+function getPageTitle(pathname: string): string {
+  if (pathname === "/") return "Home"
+  if (pathname === "/apartments") return "Appartamenti"
+  if (pathname.startsWith("/apartments/")) return "Dettaglio appartamento"
+  if (pathname === "/calendar") return "Calendario"
+  if (pathname === "/cleaners") return "Cleaner"
+  if (pathname.startsWith("/cleaners/")) return "Dettaglio cleaner"
+  if (pathname === "/zones") return "Zone"
+  if (pathname.startsWith("/zones/")) return "Dettaglio zona"
+  if (pathname === "/linen") return "Biancheria"
+  return "Mister Help"
+}
 
 export function Header() {
+  const pathname = usePathname()
+  const title = getPageTitle(pathname)
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const [triggering, setTriggering] = useState(false)
 
@@ -76,12 +91,12 @@ export function Header() {
   }
 
   return (
-    <header className="flex h-14 items-center justify-between border-b bg-background px-6">
-      <div className="text-base font-semibold tracking-tight">bnb-ops</div>
+    <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b border-border bg-card px-8">
+      <h1 className="text-lg font-semibold text-foreground">{title}</h1>
       <div className="flex items-center gap-3">
         <SyncStatusBadge status={status} />
         <Button
-          variant="outline"
+          variant="outline-blue"
           size="sm"
           onClick={handleTrigger}
           disabled={triggering || status?.isRunning === true}
@@ -100,40 +115,23 @@ export function Header() {
 
 function SyncStatusBadge({ status }: { status: SyncStatus | null }) {
   if (!status) {
-    return (
-      <Badge className="bg-slate-100 text-slate-600 hover:bg-slate-100">
-        …
-      </Badge>
-    )
+    return <Badge variant="neutral">…</Badge>
   }
 
   if (status.offline) {
     return (
-      <Badge
-        className={cn(
-          "bg-red-100 text-red-700 hover:bg-red-100",
-        )}
-        title={status.reason ?? "Worker offline"}
-      >
+      <Badge variant="error" title={status.reason ?? "Worker offline"}>
         Worker offline
       </Badge>
     )
   }
 
   if (status.isRunning) {
-    return (
-      <Badge className="bg-amber-100 text-amber-700 hover:bg-amber-100">
-        Sync in corso…
-      </Badge>
-    )
+    return <Badge variant="warning">Sync in corso…</Badge>
   }
 
   if (!status.lastSync) {
-    return (
-      <Badge className="bg-slate-100 text-slate-600 hover:bg-slate-100">
-        Mai sincronizzato
-      </Badge>
-    )
+    return <Badge variant="neutral">Mai sincronizzato</Badge>
   }
 
   const finishedAt = new Date(status.lastSync.finishedAt)
@@ -145,26 +143,15 @@ function SyncStatusBadge({ status }: { status: SyncStatus | null }) {
 
   if (!status.lastSync.success) {
     return (
-      <Badge
-        className="bg-red-100 text-red-700 hover:bg-red-100"
-        title={status.lastSync.error}
-      >
-        Ultimo sync fallito {distance}
+      <Badge variant="error" title={status.lastSync.error}>
+        Fallito {distance}
       </Badge>
     )
   }
 
   if (ageMs > FRESH_THRESHOLD_MS) {
-    return (
-      <Badge className="bg-red-100 text-red-700 hover:bg-red-100">
-        Sync non recente · {distance}
-      </Badge>
-    )
+    return <Badge variant="error">Sync non recente · {distance}</Badge>
   }
 
-  return (
-    <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100">
-      Ultimo sync {distance}
-    </Badge>
-  )
+  return <Badge variant="success">Ultimo sync {distance}</Badge>
 }

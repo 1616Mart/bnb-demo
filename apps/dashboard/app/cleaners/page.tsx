@@ -1,16 +1,10 @@
 import Link from "next/link"
-import { ChevronDown } from "lucide-react"
+import { ChevronDown, MapPin } from "lucide-react"
 
 import { CleanerCreateButton } from "@/components/cleaner-create-button"
 import { CleanerRowActions } from "@/components/cleaner-row-actions"
 import { Badge } from "@/components/ui/badge"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import {
   Table,
   TableBody,
@@ -25,10 +19,9 @@ import { cn } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
 
-const GROUP_BADGE_CLASS: Record<string, string> = {
-  CONTRATTI:
-    "bg-emerald-100 text-emerald-700 hover:bg-emerald-100",
-  BLACK: "bg-slate-200 text-slate-700 hover:bg-slate-200",
+function groupBadgeVariant(group: string | null): "info" | "neutral" {
+  if (group === "CONTRATTI") return "info"
+  return "neutral"
 }
 
 export default async function CleanersPage() {
@@ -36,9 +29,7 @@ export default async function CleanersPage() {
     prisma.cleaner.findMany({
       orderBy: [{ active: "desc" }, { name: "asc" }],
       include: {
-        zones: {
-          include: { zone: true },
-        },
+        zones: { include: { zone: true } },
       },
     }),
     prisma.zone.findMany({
@@ -59,10 +50,10 @@ export default async function CleanersPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    <div className="mx-auto max-w-7xl space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight">Cleaner</h1>
+          <h1 className="page-title">Cleaner</h1>
           <p className="text-sm text-muted-foreground">
             {totalActive} attiv{totalActive === 1 ? "o" : "i"} su{" "}
             {cleaners.length} total{cleaners.length === 1 ? "e" : "i"}
@@ -74,7 +65,7 @@ export default async function CleanersPage() {
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative">
           <select
-            className="h-9 appearance-none rounded-md border bg-background pl-3 pr-9 text-sm shadow-xs disabled:opacity-60"
+            className="h-9 appearance-none rounded-lg border border-border bg-card pl-3 pr-9 text-sm disabled:opacity-60"
             disabled
             defaultValue=""
           >
@@ -85,25 +76,25 @@ export default async function CleanersPage() {
       </div>
 
       {cleaners.length === 0 ? (
-        <div className="rounded-md border border-dashed p-12 text-center text-sm text-muted-foreground">
+        <div className="rounded-xl border border-dashed border-border bg-card-muted p-12 text-center text-sm text-muted-foreground">
           Nessun cleaner trovato. Lancia il sync da Airtable.
         </div>
       ) : (
-        <div className="rounded-md border bg-card">
+        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Nome</TableHead>
+              <TableRow className="bg-card-muted hover:bg-card-muted">
+                <TableHead className="px-6">Nome</TableHead>
                 <TableHead>Telefono</TableHead>
                 <TableHead>Gruppo</TableHead>
                 <TableHead>Zone coperte</TableHead>
-                <TableHead className="text-right">Azioni</TableHead>
+                <TableHead className="px-6 text-right">Azioni</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {cleaners.map((cleaner) => (
-                <TableRow key={cleaner.id}>
-                  <TableCell>
+                <TableRow key={cleaner.id} className="border-border">
+                  <TableCell className="px-6">
                     <div className="flex items-center gap-2">
                       <Link
                         href={`/cleaners/${cleaner.id}`}
@@ -112,12 +103,7 @@ export default async function CleanersPage() {
                         {cleaner.name}
                       </Link>
                       {!cleaner.active ? (
-                        <Badge
-                          variant="outline"
-                          className="border-destructive/50 text-destructive"
-                        >
-                          Archiviato
-                        </Badge>
+                        <Badge variant="error">Archiviato</Badge>
                       ) : null}
                     </div>
                   </TableCell>
@@ -126,12 +112,7 @@ export default async function CleanersPage() {
                   </TableCell>
                   <TableCell>
                     {cleaner.cleanerGroup ? (
-                      <Badge
-                        className={cn(
-                          GROUP_BADGE_CLASS[cleaner.cleanerGroup] ??
-                            "bg-slate-200 text-slate-700",
-                        )}
-                      >
+                      <Badge variant={groupBadgeVariant(cleaner.cleanerGroup)}>
                         {CLEANER_GROUP_LABELS[
                           cleaner.cleanerGroup as keyof typeof CLEANER_GROUP_LABELS
                         ] ?? cleaner.cleanerGroup}
@@ -148,16 +129,18 @@ export default async function CleanersPage() {
                     ) : (
                       <div className="flex flex-wrap gap-1">
                         {cleaner.zones
-                          .sort((a, b) => a.zone.name.localeCompare(b.zone.name))
+                          .sort((a, b) =>
+                            a.zone.name.localeCompare(b.zone.name),
+                          )
                           .map((cz) => (
-                            <Badge key={cz.id} variant="outline">
+                            <Badge key={cz.id} variant="neutral">
                               {cz.zone.name}
                             </Badge>
                           ))}
                       </div>
                     )}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="px-6 text-right">
                     <CleanerRowActions
                       cleanerId={cleaner.id}
                       cleanerName={cleaner.name}
@@ -172,7 +155,7 @@ export default async function CleanersPage() {
       )}
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="text-xl font-semibold tracking-tight">
           Riepilogo per zona
         </h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -180,16 +163,19 @@ export default async function CleanersPage() {
             const count = zoneCleanerCount.get(zone.id) ?? 0
             return (
               <Card key={zone.id}>
-                <CardHeader>
-                  <CardTitle className="text-sm font-semibold">
-                    {zone.name}
-                  </CardTitle>
-                  <CardDescription>
-                    {count} cleaner attiv{count === 1 ? "o" : "i"}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{count}</div>
+                <CardContent className="flex items-start justify-between gap-3 p-5">
+                  <div className="min-w-0 space-y-1">
+                    <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      {zone.name}
+                    </div>
+                    <div className="text-2xl font-bold">{count}</div>
+                    <div className="text-xs text-muted-foreground">
+                      cleaner attiv{count === 1 ? "o" : "i"}
+                    </div>
+                  </div>
+                  <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-red text-white">
+                    <MapPin className="size-4" />
+                  </div>
                 </CardContent>
               </Card>
             )

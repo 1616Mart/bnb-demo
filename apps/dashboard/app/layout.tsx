@@ -17,8 +17,8 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: "bnb-ops",
-  description: "Dashboard operativa bnb-ops",
+  title: "Mister Help Group",
+  description: "Dashboard operativa Mister Help Group",
 }
 
 export default function RootLayout({
@@ -36,7 +36,7 @@ export default function RootLayout({
           <Sidebar />
           <div className="flex min-h-screen flex-1 flex-col">
             <Header />
-            <main className="flex-1 px-6 py-6">{children}</main>
+            <main className="flex-1 px-8 py-8">{children}</main>
           </div>
         </div>
         <Toaster richColors position="top-right" />

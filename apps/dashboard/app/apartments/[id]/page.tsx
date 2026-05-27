@@ -142,15 +142,33 @@ export default async function ApartmentDetailPage({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/apartments"
-          className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-        >
-          <ArrowLeft className="size-4" />
-          Indietro
-        </Link>
+    <div className="mx-auto max-w-7xl space-y-6">
+      <Link
+        href="/apartments"
+        className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-3")}
+      >
+        <ArrowLeft className="size-4" />
+        Indietro
+      </Link>
+
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-2">
+          <h1 className="page-title">{apartment.name}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            {apartment.bnbCode ? (
+              <Badge variant="neutral">{apartment.bnbCode}</Badge>
+            ) : null}
+            {apartment.zone ? (
+              <Badge variant="info">{apartment.zone.name}</Badge>
+            ) : null}
+            {!apartment.active ? (
+              <Badge variant="error">Disattivato</Badge>
+            ) : null}
+            <span className="text-sm text-muted-foreground">
+              Host: <span className="font-medium text-foreground">{apartment.host.name}</span>
+            </span>
+          </div>
+        </div>
         <ApartmentDetailActions
           apartmentId={apartment.id}
           apartmentName={apartment.name}
@@ -159,26 +177,6 @@ export default async function ApartmentDetailPage({
           initialValues={formInitial}
           redirectAfterDelete="/apartments"
         />
-      </div>
-
-      <header className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight">
-            {apartment.name}
-          </h1>
-          {apartment.bnbCode ? (
-            <Badge variant="secondary">{apartment.bnbCode}</Badge>
-          ) : null}
-          {apartment.zone ? (
-            <Badge variant="outline">{apartment.zone.name}</Badge>
-          ) : null}
-          {!apartment.active ? (
-            <Badge variant="destructive">Disattivato</Badge>
-          ) : null}
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Host: <span className="font-medium">{apartment.host.name}</span>
-        </p>
       </header>
 
       <Tabs defaultValue="generale">
@@ -190,25 +188,20 @@ export default async function ApartmentDetailPage({
           <TabsTrigger value="pulizie">Pulizie</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="generale" className="mt-4">
+        <TabsContent value="generale">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Informazioni</CardTitle>
-              <CardDescription>
-                Dati sincronizzati da Airtable
-              </CardDescription>
+              <CardTitle>Informazioni</CardTitle>
+              <CardDescription>Dati sincronizzati da Airtable</CardDescription>
             </CardHeader>
             <CardContent>
-              <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
                 <Field label="Indirizzo" value={apartment.address} />
                 <Field label="Host" value={apartment.host.name} />
                 <Field label="Email host" value={apartment.host.email} />
                 <Field label="Telefono host" value={apartment.host.phone} />
                 <Field label="Zona" value={apartment.zone?.name ?? null} />
-                <Field
-                  label="Max ospiti"
-                  value={String(apartment.maxGuests)}
-                />
+                <Field label="Max ospiti" value={String(apartment.maxGuests)} />
                 <Field label="BnB code" value={apartment.bnbCode} />
                 <Field
                   label="Stato"
@@ -225,21 +218,19 @@ export default async function ApartmentDetailPage({
           </Card>
         </TabsContent>
 
-        <TabsContent value="biancheria" className="mt-4">
+        <TabsContent value="biancheria">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Kit biancheria</CardTitle>
-              <CardDescription>
-                Kit standard vs stock attuale
-              </CardDescription>
+              <CardTitle>Kit biancheria</CardTitle>
+              <CardDescription>Kit standard vs stock attuale</CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="px-0 pb-0">
               <Table>
                 <TableHeader>
-                  <TableRow>
-                    <TableHead>Tipo</TableHead>
+                  <TableRow className="bg-card-muted hover:bg-card-muted">
+                    <TableHead className="px-6">Tipo</TableHead>
                     <TableHead className="text-right">Kit standard</TableHead>
-                    <TableHead className="text-right">
+                    <TableHead className="px-6 text-right">
                       Stock attuale
                     </TableHead>
                   </TableRow>
@@ -252,13 +243,16 @@ export default async function ApartmentDetailPage({
                     return (
                       <TableRow
                         key={type}
-                        className={muted ? "text-muted-foreground" : ""}
+                        className={cn(
+                          "border-border",
+                          muted && "text-muted-foreground",
+                        )}
                       >
-                        <TableCell className="font-medium">
+                        <TableCell className="px-6 font-medium">
                           {LINEN_LABELS[type]}
                         </TableCell>
                         <TableCell className="text-right">{kit}</TableCell>
-                        <TableCell className="text-right">{stock}</TableCell>
+                        <TableCell className="px-6 text-right">{stock}</TableCell>
                       </TableRow>
                     )
                   })}
@@ -268,13 +262,11 @@ export default async function ApartmentDetailPage({
           </Card>
         </TabsContent>
 
-        <TabsContent value="ical" className="mt-4">
+        <TabsContent value="ical">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Feed iCal</CardTitle>
-              <CardDescription>
-                Sorgenti calendario configurate
-              </CardDescription>
+              <CardTitle>Feed iCal</CardTitle>
+              <CardDescription>Sorgenti calendario configurate</CardDescription>
             </CardHeader>
             <CardContent>
               {sortedIcal.length === 0 ? (
@@ -286,9 +278,9 @@ export default async function ApartmentDetailPage({
                   {sortedIcal.map((feed) => (
                     <li
                       key={feed.id}
-                      className="flex items-center justify-between gap-3 rounded-md border bg-background px-3 py-2"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card-muted px-4 py-3"
                     >
-                      <div>
+                      <div className="min-w-0">
                         <div className="text-sm font-medium">
                           {ICAL_FEED_LABELS[feed.source] ?? feed.source}
                         </div>
@@ -315,10 +307,10 @@ export default async function ApartmentDetailPage({
           </Card>
         </TabsContent>
 
-        <TabsContent value="calendario" className="mt-4">
+        <TabsContent value="calendario">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Calendario</CardTitle>
+              <CardTitle>Calendario</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground">
@@ -329,10 +321,10 @@ export default async function ApartmentDetailPage({
           </Card>
         </TabsContent>
 
-        <TabsContent value="pulizie" className="mt-4">
+        <TabsContent value="pulizie">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Pulizie</CardTitle>
+              <CardTitle>Pulizie</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground">

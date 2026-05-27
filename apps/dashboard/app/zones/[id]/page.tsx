@@ -17,9 +17,9 @@ import { cn } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
 
-const GROUP_BADGE_CLASS: Record<string, string> = {
-  CONTRATTI: "bg-emerald-100 text-emerald-700 hover:bg-emerald-100",
-  BLACK: "bg-slate-200 text-slate-700 hover:bg-slate-200",
+function groupBadgeVariant(group: string | null): "info" | "neutral" {
+  if (group === "CONTRATTI") return "info"
+  return "neutral"
 }
 
 export default async function ZoneDetailPage({
@@ -36,9 +36,7 @@ export default async function ZoneDetailPage({
         orderBy: { name: "asc" },
         include: { host: { select: { name: true } } },
       },
-      cleaners: {
-        include: { cleaner: true },
-      },
+      cleaners: { include: { cleaner: true } },
     },
   })
 
@@ -54,19 +52,17 @@ export default async function ZoneDetailPage({
     })
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/zones"
-          className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-        >
-          <ArrowLeft className="size-4" />
-          Indietro
-        </Link>
-      </div>
+    <div className="mx-auto max-w-7xl space-y-6">
+      <Link
+        href="/zones"
+        className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-3")}
+      >
+        <ArrowLeft className="size-4" />
+        Indietro
+      </Link>
 
       <header className="space-y-2">
-        <h1 className="text-2xl font-bold tracking-tight">{zone.name}</h1>
+        <h1 className="page-title">{zone.name}</h1>
         <p className="text-sm text-muted-foreground">
           {zone.apartments.length} appartament
           {zone.apartments.length === 1 ? "o" : "i"} ·{" "}
@@ -77,13 +73,11 @@ export default async function ZoneDetailPage({
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
+            <CardTitle className="flex items-center gap-2">
               <Building2 className="size-4 text-muted-foreground" />
               Appartamenti
             </CardTitle>
-            <CardDescription>
-              Apt assegnati a questa zona
-            </CardDescription>
+            <CardDescription>Apt assegnati a questa zona</CardDescription>
           </CardHeader>
           <CardContent>
             {zone.apartments.length === 0 ? (
@@ -95,7 +89,7 @@ export default async function ZoneDetailPage({
                 {zone.apartments.map((apt) => (
                   <li
                     key={apt.id}
-                    className="flex items-center justify-between gap-3 rounded-md border bg-background px-3 py-2"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card-muted px-4 py-3"
                   >
                     <div className="min-w-0">
                       <Link
@@ -110,12 +104,7 @@ export default async function ZoneDetailPage({
                       </div>
                     </div>
                     {!apt.active ? (
-                      <Badge
-                        variant="outline"
-                        className="border-destructive/50 text-destructive"
-                      >
-                        Disattivato
-                      </Badge>
+                      <Badge variant="error">Disattivato</Badge>
                     ) : null}
                   </li>
                 ))}
@@ -126,13 +115,11 @@ export default async function ZoneDetailPage({
 
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
+            <CardTitle className="flex items-center gap-2">
               <Users className="size-4 text-muted-foreground" />
               Cleaner
             </CardTitle>
-            <CardDescription>
-              Cleaner che coprono questa zona
-            </CardDescription>
+            <CardDescription>Cleaner che coprono questa zona</CardDescription>
           </CardHeader>
           <CardContent>
             {cleaners.length === 0 ? (
@@ -144,7 +131,7 @@ export default async function ZoneDetailPage({
                 {cleaners.map((cleaner) => (
                   <li
                     key={cleaner.id}
-                    className="flex items-center justify-between gap-3 rounded-md border bg-background px-3 py-2"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card-muted px-4 py-3"
                   >
                     <div className="min-w-0">
                       <Link
@@ -160,10 +147,7 @@ export default async function ZoneDetailPage({
                     <div className="flex flex-shrink-0 items-center gap-1">
                       {cleaner.cleanerGroup ? (
                         <Badge
-                          className={cn(
-                            GROUP_BADGE_CLASS[cleaner.cleanerGroup] ??
-                              "bg-slate-200 text-slate-700",
-                          )}
+                          variant={groupBadgeVariant(cleaner.cleanerGroup)}
                         >
                           {CLEANER_GROUP_LABELS[
                             cleaner.cleanerGroup as keyof typeof CLEANER_GROUP_LABELS
@@ -171,12 +155,7 @@ export default async function ZoneDetailPage({
                         </Badge>
                       ) : null}
                       {!cleaner.active ? (
-                        <Badge
-                          variant="outline"
-                          className="border-destructive/50 text-destructive"
-                        >
-                          Archiviato
-                        </Badge>
+                        <Badge variant="error">Archiviato</Badge>
                       ) : null}
                     </div>
                   </li>

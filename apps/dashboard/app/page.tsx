@@ -1,12 +1,6 @@
-import { Building2, MapPin, UserCheck, Users } from "lucide-react"
+import { Building2, MapPin, UserCheck, Users, type LucideIcon } from "lucide-react"
 
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { prisma } from "@/lib/prisma"
 
 export const dynamic = "force-dynamic"
@@ -29,9 +23,9 @@ export default async function HomePage() {
     ])
 
   return (
-    <div className="space-y-8">
+    <div className="mx-auto max-w-7xl space-y-8">
       <header className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight">Home</h1>
+        <h1 className="page-title">Home</h1>
         <p className="text-sm text-muted-foreground">
           Panoramica del sistema
         </p>
@@ -41,42 +35,40 @@ export default async function HomePage() {
         <KpiCard
           label="Appartamenti"
           value={apartments}
-          icon={<Building2 className="size-4 text-muted-foreground" />}
+          icon={Building2}
         />
-        <KpiCard
-          label="Host"
-          value={hosts}
-          icon={<Users className="size-4 text-muted-foreground" />}
-        />
+        <KpiCard label="Host" value={hosts} icon={Users} />
         <KpiCard
           label="Cleaner attivi"
           value={activeCleaners}
-          icon={<UserCheck className="size-4 text-muted-foreground" />}
+          icon={UserCheck}
         />
-        <KpiCard
-          label="Zone"
-          value={zones}
-          icon={<MapPin className="size-4 text-muted-foreground" />}
-        />
+        <KpiCard label="Zone" value={zones} icon={MapPin} />
       </section>
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold tracking-tight">
           Riepilogo per zona
         </h2>
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {zoneSummary.map((zone) => (
             <Card key={zone.id}>
-              <CardHeader>
-                <CardTitle className="text-base font-semibold">
-                  {zone.name}
-                </CardTitle>
-                <CardDescription>
-                  {zone._count.apartments} appartament
-                  {zone._count.apartments === 1 ? "o" : "i"} ·{" "}
-                  {zone._count.cleaners} cleaner
-                </CardDescription>
-              </CardHeader>
+              <CardContent className="flex items-start justify-between gap-4 p-6">
+                <div className="min-w-0 space-y-1">
+                  <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    {zone.name}
+                  </div>
+                  <div className="text-2xl font-bold">
+                    {zone._count.apartments}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {zone._count.apartments} apt · {zone._count.cleaners} cleaner
+                  </div>
+                </div>
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-red text-white">
+                  <MapPin className="size-5" />
+                </div>
+              </CardContent>
             </Card>
           ))}
         </div>
@@ -88,20 +80,24 @@ export default async function HomePage() {
 function KpiCard({
   label,
   value,
-  icon,
+  icon: Icon,
 }: {
   label: string
   value: number
-  icon: React.ReactNode
+  icon: LucideIcon
 }) {
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <CardTitle className="text-sm font-medium">{label}</CardTitle>
-        {icon}
-      </CardHeader>
-      <CardContent>
-        <div className="text-3xl font-bold">{value}</div>
+      <CardContent className="flex items-start justify-between gap-4 p-6">
+        <div className="min-w-0 space-y-2">
+          <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            {label}
+          </div>
+          <div className="text-4xl font-bold tracking-tight">{value}</div>
+        </div>
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-red text-white">
+          <Icon className="size-5" />
+        </div>
       </CardContent>
     </Card>
   )

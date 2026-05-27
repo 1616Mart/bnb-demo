@@ -43,12 +43,18 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+    <div className="flex min-h-screen items-center justify-center bg-muted p-6">
       <Card className="w-full max-w-sm">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl font-bold tracking-tight">
-            bnb-ops
-          </CardTitle>
+        <CardHeader className="items-center text-center">
+          <div className="mb-2 inline-block text-center">
+            <div className="text-2xl font-black uppercase leading-none tracking-tight text-brand-red">
+              Mister Help
+            </div>
+            <div className="mt-1 text-[10px] font-medium uppercase tracking-[0.3em] text-foreground">
+              Group
+            </div>
+          </div>
+          <CardTitle className="mt-4">Accesso dashboard</CardTitle>
           <CardDescription>Inserisci la password per accedere</CardDescription>
         </CardHeader>
         <CardContent>
