@@ -6,6 +6,7 @@ import {
   type IcalSourceKey,
   type LinenKey,
 } from "@/lib/schemas/apartment"
+import type { CleanerGroup } from "@/lib/schemas/cleaner"
 
 type AirtableEnv = {
   token: string
@@ -122,6 +123,62 @@ export async function archiveApartment(
 ): Promise<AirtableRecord<FieldSet>> {
   const { base, env } = getBase()
   return base(env.apartmentsTable).update(
+    airtableId,
+    { Status: "Archived" },
+    { typecast: true },
+  )
+}
+
+// === CLEANERS ===
+
+export type CleanerPayload = {
+  name: string
+  phone?: string | null
+  cleanerGroup: CleanerGroup
+  /** insieme dei nomi zona selezionati per questo cleaner */
+  selectedZoneNames: Set<string>
+  /** tutti i nomi zona (le 10 zone fisse) per spegnere i checkbox non selezionati */
+  allZoneNames: string[]
+}
+
+export type CleanerFields = Partial<FieldSet>
+
+export function buildCleanerAirtableFields(p: CleanerPayload): CleanerFields {
+  const fields: CleanerFields = {
+    Nome: p.name,
+    Gruppo: p.cleanerGroup,
+    Cellulare: p.phone ?? "",
+  }
+  for (const zoneName of p.allZoneNames) {
+    fields[zoneName] = p.selectedZoneNames.has(zoneName)
+  }
+  return fields
+}
+
+export async function createCleaner(
+  fields: CleanerFields,
+): Promise<AirtableRecord<FieldSet>> {
+  const { base, env } = getBase()
+  return base(env.cleanersTable).create(fields, { typecast: true })
+}
+
+export async function updateCleaner(
+  airtableId: string,
+  fields: CleanerFields,
+): Promise<AirtableRecord<FieldSet>> {
+  const { base, env } = getBase()
+  return base(env.cleanersTable).update(airtableId, fields, { typecast: true })
+}
+
+/**
+ * "Archivia" un cleaner valorizzando la colonna Airtable "Status" = "Archived".
+ * Richiede una colonna single-select "Status" con opzione "Archived" sulla tabella Cleaner.
+ */
+export async function archiveCleaner(
+  airtableId: string,
+): Promise<AirtableRecord<FieldSet>> {
+  const { base, env } = getBase()
+  return base(env.cleanersTable).update(
     airtableId,
     { Status: "Archived" },
     { typecast: true },
