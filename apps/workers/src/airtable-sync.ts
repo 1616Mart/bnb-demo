@@ -19,7 +19,7 @@ if (!AIRTABLE_TOKEN || !AIRTABLE_BASE_ID || !AIRTABLE_TABLE_APARTMENTS || !AIRTA
   process.exit(1);
 }
 
-const prisma = new PrismaClient();
+export const prisma = new PrismaClient();
 const airtable = new Airtable({ apiKey: AIRTABLE_TOKEN }).base(AIRTABLE_BASE_ID);
 
 const APT_CHUNK_SIZE = 10;
@@ -78,11 +78,28 @@ const ICAL_COLUMNS: Array<{ airtable: string; source: IcalSource }> = [
   { airtable: 'ical lodgify', source: IcalSource.LODGIFY },
 ];
 
-const warnings: string[] = [];
+let warnings: string[] = [];
 function warn(msg: string) {
   warnings.push(msg);
   console.warn(`  [warn] ${msg}`);
 }
+
+export type SyncCounts = {
+  zones: number;
+  hosts: number;
+  apartments: number;
+  kitItems: number;
+  linenStock: number;
+  icalUrls: number;
+  cleaners: number;
+  cleanerZones: number;
+};
+
+export type SyncResult = {
+  durationMs: number;
+  counts: SyncCounts;
+  warnings: string[];
+};
 
 function isRetryableError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
@@ -193,7 +210,7 @@ async function syncCleaners(zoneIds: Map<ZoneName, string>) {
 
   let zoneLinks = 0;
 
-  const upserts = await processInChunks(records, APT_CHUNK_SIZE, async (rec) => {
+  const upserts = await processInChunks<Airtable.Record<Airtable.FieldSet>, number>(records, APT_CHUNK_SIZE, async (rec) => {
     const f = rec.fields;
     const name = toStr(f['Nome']);
     if (!name) {
@@ -430,7 +447,8 @@ async function syncApartments(zoneIds: Map<ZoneName, string>) {
   return { hosts: hostIdBySlug.size, apartments: aptUpserts, kitItems: kitUpserts, icalUrls: icalUpserts };
 }
 
-async function main() {
+export async function runSync(): Promise<SyncResult> {
+  warnings = [];
   const start = Date.now();
   console.log('=== Airtable → Postgres sync ===');
   console.log(`Base: ${AIRTABLE_BASE_ID}`);
@@ -438,10 +456,10 @@ async function main() {
   console.log('');
 
   const zoneIds = await syncZones();
-  const cleanerStats = await syncCleaners(zoneIds);
-  const aptStats = await syncApartments(zoneIds);
+  await syncCleaners(zoneIds);
+  await syncApartments(zoneIds);
 
-  const counts = {
+  const counts: SyncCounts = {
     zones: await prisma.zone.count(),
     hosts: await prisma.host.count(),
     apartments: await prisma.apartment.count(),
@@ -452,10 +470,10 @@ async function main() {
     cleanerZones: await prisma.cleanerZone.count(),
   };
 
-  const elapsed = ((Date.now() - start) / 1000).toFixed(1);
+  const durationMs = Date.now() - start;
   console.log('');
   console.log('=== Sync complete ===');
-  console.log(`Elapsed: ${elapsed}s`);
+  console.log(`Elapsed: ${(durationMs / 1000).toFixed(1)}s`);
   console.log('Final counts:');
   console.log(`  Zone:         ${counts.zones}`);
   console.log(`  Host:         ${counts.hosts}`);
@@ -474,11 +492,16 @@ async function main() {
     console.log('');
     console.log('No warnings.');
   }
+
+  return { durationMs, counts, warnings: [...warnings] };
 }
 
-main()
-  .catch((err) => {
-    console.error('Sync failed:', err);
-    process.exit(1);
-  })
-  .finally(() => prisma.$disconnect());
+const isMain = process.argv[1] === fileURLToPath(import.meta.url);
+if (isMain) {
+  runSync()
+    .catch((err) => {
+      console.error('Sync failed:', err);
+      process.exit(1);
+    })
+    .finally(() => prisma.$disconnect());
+}
