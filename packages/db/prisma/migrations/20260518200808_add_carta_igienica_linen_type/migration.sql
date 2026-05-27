@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "LinenType" ADD VALUE 'CARTA_IGIENICA';

@@ -1,0 +1,20 @@
+{
+  "name": "@bnb-ops/workers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "tsx src/airtable-sync.ts"
+  },
+  "dependencies": {
+    "@bnb-ops/db": "workspace:*",
+    "airtable": "^0.12.2",
+    "dotenv": "^16.4.7",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

@@ -11,48 +11,70 @@ datasource db {
 // === ANAGRAFICHE ===
 
 model Host {
-  id          String      @id @default(cuid())
-  name        String
-  email       String?
-  phone       String?
-  notes       String?
-  apartments  Apartment[]
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  id         String      @id @default(cuid())
+  airtableId String?     @unique
+  name       String
+  email      String?
+  phone      String?
+  notes      String?
+  apartments Apartment[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
 }
 
 model Apartment {
-  id              String         @id @default(cuid())
-  name            String
-  address         String
-  zone            String?
-  maxGuests       Int            @default(2)
-  hostId          String
-  host            Host           @relation(fields: [hostId], references: [id])
-  icalUrls        IcalUrl[]
-  kit             KitItem[]
-  bookings        Booking[]
-  cleanings       Cleaning[]
-  stockItems      LinenStock[]
-  cleanerNotes    String?
-  active          Boolean        @default(true)
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  id           String       @id @default(cuid())
+  airtableId   String?      @unique
+  name         String
+  address      String
+  bnbCode      String?
+  zoneId       String?
+  zone         Zone?        @relation(fields: [zoneId], references: [id])
+  maxGuests    Int          @default(2)
+  hostId       String
+  host         Host         @relation(fields: [hostId], references: [id])
+  icalUrls     IcalUrl[]
+  kit          KitItem[]
+  bookings     Booking[]
+  cleanings    Cleaning[]
+  stockItems   LinenStock[]
+  cleanerNotes String?
+  active       Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 
   @@index([hostId])
-  @@index([zone])
+  @@index([zoneId])
+}
+
+model Zone {
+  id         String        @id @default(cuid())
+  name       String        @unique
+  cleaners   CleanerZone[]
+  apartments Apartment[]
+  createdAt  DateTime      @default(now())
+}
+
+enum IcalSource {
+  BOOKING
+  GUESTY
+  AIRBNB
+  KROSSBOOKING
+  LODGIFY
+  ALTRO
 }
 
 model IcalUrl {
   id           String     @id @default(cuid())
   apartmentId  String
   apartment    Apartment  @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
-  source       String
+  source       IcalSource
   url          String
   lastSyncedAt DateTime?
   lastEtag     String?
   active       Boolean    @default(true)
 
+  @@unique([apartmentId, source])
   @@index([apartmentId])
 }
 
@@ -70,25 +92,26 @@ enum LinenType {
   ASCIUGAMANO_BIDET
   SCENDIBAGNO
   TORCIONE_CUCINA
+  CARTA_IGIENICA
 }
 
 model KitItem {
-  id            String     @id @default(cuid())
-  apartmentId   String
-  apartment     Apartment  @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
-  linenType     LinenType
-  quantity      Int
+  id          String    @id @default(cuid())
+  apartmentId String
+  apartment   Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  linenType   LinenType
+  quantity    Int
 
   @@unique([apartmentId, linenType])
 }
 
 model LinenStock {
-  id            String     @id @default(cuid())
-  apartmentId   String
-  apartment     Apartment  @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
-  linenType     LinenType
-  quantity      Int        @default(0)
-  updatedAt     DateTime   @updatedAt
+  id          String    @id @default(cuid())
+  apartmentId String
+  apartment   Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  linenType   LinenType
+  quantity    Int       @default(0)
+  updatedAt   DateTime  @updatedAt
 
   @@unique([apartmentId, linenType])
 }
@@ -101,21 +124,21 @@ enum BookingStatus {
 }
 
 model Booking {
-  id             String         @id @default(cuid())
+  id             String        @id @default(cuid())
   apartmentId    String
-  apartment      Apartment      @relation(fields: [apartmentId], references: [id])
-  externalUid    String         @unique
+  apartment      Apartment     @relation(fields: [apartmentId], references: [id])
+  externalUid    String        @unique
   source         String
   checkIn        DateTime
   checkOut       DateTime
   numGuests      Int?
-  status         BookingStatus  @default(CONFIRMED)
+  status         BookingStatus @default(CONFIRMED)
   rawSummary     String?
   rawDescription String?
   lastModified   DateTime?
   cleaning       Cleaning?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
   @@index([apartmentId, checkOut])
 }
@@ -128,12 +151,25 @@ enum CleaningStatus {
 }
 
 model Cleaner {
-  id         String     @id @default(cuid())
-  name       String
-  phone      String     @unique
-  active     Boolean    @default(true)
-  cleanings  Cleaning[]
-  createdAt  DateTime   @default(now())
+  id           String        @id @default(cuid())
+  airtableId   String?       @unique
+  name         String
+  phone        String?       @unique
+  cleanerGroup String?
+  active       Boolean       @default(true)
+  zones        CleanerZone[]
+  cleanings    Cleaning[]
+  createdAt    DateTime      @default(now())
+}
+
+model CleanerZone {
+  id        String  @id @default(cuid())
+  cleanerId String
+  cleaner   Cleaner @relation(fields: [cleanerId], references: [id], onDelete: Cascade)
+  zoneId    String
+  zone      Zone    @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  @@unique([cleanerId, zoneId])
 }
 
 model Cleaning {
@@ -160,11 +196,11 @@ model Cleaning {
 }
 
 model LinenMovement {
-  id          String     @id @default(cuid())
-  cleaningId  String
-  cleaning    Cleaning   @relation(fields: [cleaningId], references: [id], onDelete: Cascade)
-  linenType   LinenType
-  qtyIn       Int        @default(0)
-  qtyOut      Int        @default(0)
-  createdAt   DateTime   @default(now())
+  id         String    @id @default(cuid())
+  cleaningId String
+  cleaning   Cleaning  @relation(fields: [cleaningId], references: [id], onDelete: Cascade)
+  linenType  LinenType
+  qtyIn      Int       @default(0)
+  qtyOut     Int       @default(0)
+  createdAt  DateTime  @default(now())
 }

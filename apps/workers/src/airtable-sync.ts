@@ -1,0 +1,484 @@
+import Airtable from 'airtable';
+import { PrismaClient, IcalSource, LinenType, Prisma } from '@bnb-ops/db';
+import { config as loadEnv } from 'dotenv';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+loadEnv({ path: resolve(__dirname, '../.env') });
+
+const {
+  AIRTABLE_TOKEN,
+  AIRTABLE_BASE_ID,
+  AIRTABLE_TABLE_APARTMENTS,
+  AIRTABLE_TABLE_CLEANERS,
+} = process.env;
+
+if (!AIRTABLE_TOKEN || !AIRTABLE_BASE_ID || !AIRTABLE_TABLE_APARTMENTS || !AIRTABLE_TABLE_CLEANERS) {
+  console.error('Missing Airtable env vars. Check apps/workers/.env');
+  process.exit(1);
+}
+
+const prisma = new PrismaClient();
+const airtable = new Airtable({ apiKey: AIRTABLE_TOKEN }).base(AIRTABLE_BASE_ID);
+
+const APT_CHUNK_SIZE = 10;
+const DB_CONCURRENCY = 15;
+const RETRY_DELAYS_MS = [300, 900, 2700, 8100];
+const RETRYABLE_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2034']);
+
+class Semaphore {
+  private permits: number;
+  private queue: Array<() => void> = [];
+  constructor(permits: number) {
+    this.permits = permits;
+  }
+  async acquire(): Promise<void> {
+    if (this.permits > 0) {
+      this.permits--;
+      return;
+    }
+    return new Promise<void>((resolve) => this.queue.push(resolve));
+  }
+  release(): void {
+    const next = this.queue.shift();
+    if (next) next();
+    else this.permits++;
+  }
+}
+
+const dbSem = new Semaphore(DB_CONCURRENCY);
+
+const ZONES = [
+  'Milano', 'Basilio', 'Paderno', 'Bovisio', 'Rozzano',
+  'Baggio', 'Saronno', 'Corsico', 'Pero', 'Monza',
+] as const;
+type ZoneName = (typeof ZONES)[number];
+
+const KIT_COLUMNS: Array<{ airtable: string; linenType: LinenType }> = [
+  { airtable: 'Lenz. Singolo 160x300', linenType: LinenType.LENZUOLO_SINGOLO },
+  { airtable: 'Lenz. Matrim. 240x300', linenType: LinenType.LENZUOLO_MATRIMONIALE },
+  { airtable: 'Federa 180x200', linenType: LinenType.FEDERA },
+  { airtable: 'Lenz. Francese 180x200', linenType: LinenType.LENZUOLO_FRANCESE },
+  { airtable: 'Copripiumino Singolo', linenType: LinenType.COPRIPIUMINO_SINGOLO },
+  { airtable: 'Copripiumino Matrim.', linenType: LinenType.COPRIPIUMINO_MATRIMONIALE },
+  { airtable: 'Torcioni Cucina', linenType: LinenType.TORCIONE_CUCINA },
+  { airtable: 'Asciug. Doccia 100x150', linenType: LinenType.ASCIUGAMANO_DOCCIA },
+  { airtable: 'Asciug. Viso 60x100', linenType: LinenType.ASCIUGAMANO_VISO },
+  { airtable: 'Asciug. Bidet 40x60', linenType: LinenType.ASCIUGAMANO_BIDET },
+  { airtable: 'Scendibagno 50x70', linenType: LinenType.SCENDIBAGNO },
+  { airtable: 'Carta Igienica', linenType: LinenType.CARTA_IGIENICA },
+];
+
+const ICAL_COLUMNS: Array<{ airtable: string; source: IcalSource }> = [
+  { airtable: 'ical booking', source: IcalSource.BOOKING },
+  { airtable: 'ical guesty', source: IcalSource.GUESTY },
+  { airtable: 'ical airbnb', source: IcalSource.AIRBNB },
+  { airtable: 'ical krossbooking', source: IcalSource.KROSSBOOKING },
+  { airtable: 'ical lodgify', source: IcalSource.LODGIFY },
+];
+
+const warnings: string[] = [];
+function warn(msg: string) {
+  warnings.push(msg);
+  console.warn(`  [warn] ${msg}`);
+}
+
+function isRetryableError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  if (typeof code === 'string' && RETRYABLE_CODES.has(code)) return true;
+  const message = (err as { message?: unknown }).message;
+  if (typeof message === 'string' && /closed the connection|connection terminated|ECONNRESET|ETIMEDOUT/i.test(message)) return true;
+  return false;
+}
+
+async function withRetry<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    await dbSem.acquire();
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt === RETRY_DELAYS_MS.length || !isRetryableError(err)) break;
+      const delay = RETRY_DELAYS_MS[attempt];
+      const code = (err as { code?: string }).code ?? 'unknown';
+      console.warn(`  [retry] ${label} failed (${code}), retry in ${delay}ms (attempt ${attempt + 1}/${RETRY_DELAYS_MS.length})`);
+      await new Promise((r) => setTimeout(r, delay));
+    } finally {
+      dbSem.release();
+    }
+  }
+  throw lastErr;
+}
+
+function slugify(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function toInt(v: unknown): number {
+  if (typeof v === 'number') return Math.max(0, Math.floor(v));
+  if (typeof v === 'string') {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? Math.max(0, n) : 0;
+  }
+  return 0;
+}
+
+function toStr(v: unknown): string | null {
+  if (v == null) return null;
+  const s = String(v).trim();
+  return s.length === 0 ? null : s;
+}
+
+function computeMaxGuests(kit: Map<LinenType, number>): number {
+  const matr = kit.get(LinenType.LENZUOLO_MATRIMONIALE) ?? 0;
+  const franc = kit.get(LinenType.LENZUOLO_FRANCESE) ?? 0;
+  const sing = kit.get(LinenType.LENZUOLO_SINGOLO) ?? 0;
+  const beds = Math.ceil(matr / 2) * 2 + Math.ceil(franc / 2) * 2 + Math.ceil(sing / 2) * 1;
+  return Math.max(2, beds);
+}
+
+async function processInChunks<T, R>(items: T[], size: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(size, items.length) }, async () => {
+      while (true) {
+        const i = next++;
+        if (i >= items.length) return;
+        results[i] = await fn(items[i], i);
+      }
+    }),
+  );
+  return results;
+}
+
+async function syncZones(): Promise<Map<ZoneName, string>> {
+  console.log('Loading zones...');
+  const upserted = await Promise.all(
+    ZONES.map((name) =>
+      withRetry(`zone:${name}`, () =>
+        prisma.zone.upsert({ where: { name }, create: { name }, update: {} }),
+      ),
+    ),
+  );
+  const result = new Map<ZoneName, string>();
+  upserted.forEach((z, i) => result.set(ZONES[i], z.id));
+  console.log(`  ${result.size} zones ready`);
+  return result;
+}
+
+async function fetchAirtableRecords(tableId: string): Promise<Airtable.Record<Airtable.FieldSet>[]> {
+  const records: Airtable.Record<Airtable.FieldSet>[] = [];
+  await airtable(tableId)
+    .select({ pageSize: 100 })
+    .eachPage((page, next) => {
+      records.push(...page);
+      next();
+    });
+  return records;
+}
+
+async function syncCleaners(zoneIds: Map<ZoneName, string>) {
+  console.log('Syncing cleaners...');
+  const records = await fetchAirtableRecords(AIRTABLE_TABLE_CLEANERS!);
+  console.log(`  fetched ${records.length} cleaner records from Airtable`);
+
+  let zoneLinks = 0;
+
+  const upserts = await processInChunks(records, APT_CHUNK_SIZE, async (rec) => {
+    const f = rec.fields;
+    const name = toStr(f['Nome']);
+    if (!name) {
+      warn(`cleaner ${rec.id} has no Nome — skipped`);
+      return 0;
+    }
+    const phone = toStr(f['Cellulare']);
+    const cleanerGroup = toStr(f['Gruppo']);
+
+    const cleaner = await withRetry(`cleaner:${name}`, () =>
+      prisma.cleaner.upsert({
+        where: { airtableId: rec.id },
+        create: { airtableId: rec.id, name, phone, cleanerGroup, active: true },
+        update: { name, phone, cleanerGroup, active: true },
+      }),
+    );
+
+    const checkedZoneIds: string[] = [];
+    for (const zoneName of ZONES) {
+      if (f[zoneName] === true) {
+        const zoneId = zoneIds.get(zoneName)!;
+        checkedZoneIds.push(zoneId);
+      }
+    }
+
+    await Promise.all(
+      checkedZoneIds.map((zoneId) =>
+        withRetry(`cleanerZone:${name}:${zoneId}`, () =>
+          prisma.cleanerZone.upsert({
+            where: { cleanerId_zoneId: { cleanerId: cleaner.id, zoneId } },
+            create: { cleanerId: cleaner.id, zoneId },
+            update: {},
+          }),
+        ),
+      ),
+    );
+
+    await withRetry(`cleanerZone:cleanup:${name}`, () =>
+      prisma.cleanerZone.deleteMany({
+        where: {
+          cleanerId: cleaner.id,
+          ...(checkedZoneIds.length > 0 ? { zoneId: { notIn: checkedZoneIds } } : {}),
+        },
+      }),
+    );
+
+    zoneLinks += checkedZoneIds.length;
+    return 1;
+  });
+
+  const upsertCount = upserts.reduce((a, b) => a + b, 0);
+  console.log(`  upserted ${upsertCount} cleaners, ${zoneLinks} cleaner-zone links`);
+  return { cleaners: upsertCount, cleanerZones: zoneLinks };
+}
+
+async function upsertHosts(records: Airtable.Record<Airtable.FieldSet>[]): Promise<Map<string, string>> {
+  const bySlug = new Map<string, { name: string; email: string | null; phone: string | null }>();
+  for (const rec of records) {
+    const f = rec.fields;
+    const cliente = toStr(f['Cliente']);
+    if (!cliente) continue;
+    const slug = slugify(cliente);
+    if (!bySlug.has(slug)) {
+      bySlug.set(slug, {
+        name: cliente,
+        email: toStr(f['Email']),
+        phone: toStr(f['Telefono']),
+      });
+    }
+  }
+
+  const slugList = Array.from(bySlug.keys());
+  const hostIdBySlug = new Map<string, string>();
+
+  await processInChunks(slugList, APT_CHUNK_SIZE, async (slug) => {
+    const data = bySlug.get(slug)!;
+    const airtableId = `host:${slug}`;
+    const host = await withRetry(`host:${slug}`, () =>
+      prisma.host.upsert({
+        where: { airtableId },
+        create: { airtableId, name: data.name, email: data.email, phone: data.phone },
+        update: { name: data.name, email: data.email, phone: data.phone },
+      }),
+    );
+    hostIdBySlug.set(slug, host.id);
+  });
+
+  return hostIdBySlug;
+}
+
+async function syncApartments(zoneIds: Map<ZoneName, string>) {
+  console.log('Syncing apartments + hosts...');
+  const records = await fetchAirtableRecords(AIRTABLE_TABLE_APARTMENTS!);
+  console.log(`  fetched ${records.length} apartment records from Airtable`);
+
+  const hostIdBySlug = await upsertHosts(records);
+  console.log(`  upserted ${hostIdBySlug.size} hosts`);
+
+  let aptUpserts = 0;
+  let kitUpserts = 0;
+  let icalUpserts = 0;
+  let done = 0;
+
+  await processInChunks(records, APT_CHUNK_SIZE, async (rec) => {
+    const f = rec.fields;
+    const indirizzo = toStr(f['Indirizzo']);
+    const cliente = toStr(f['Cliente']);
+
+    if (!indirizzo) {
+      warn(`apartment ${rec.id} has no Indirizzo — skipped`);
+      return;
+    }
+    if (!cliente) {
+      warn(`apartment ${rec.id} (${indirizzo}) has no Cliente — skipped`);
+      return;
+    }
+
+    const hostId = hostIdBySlug.get(slugify(cliente));
+    if (!hostId) {
+      warn(`apartment "${indirizzo}" host upsert missing — skipped`);
+      return;
+    }
+
+    const kit = new Map<LinenType, number>();
+    for (const { airtable, linenType } of KIT_COLUMNS) {
+      const q = toInt(f[airtable]);
+      if (q > 0) kit.set(linenType, q);
+    }
+    const maxGuests = computeMaxGuests(kit);
+
+    const bnbCode = toStr(f['BnB']);
+    const cleanerNotes = toStr(f['Note']);
+    const zonaName = toStr(f['Zona']) as ZoneName | null;
+    let zoneId: string | null = null;
+    if (zonaName) {
+      const zid = zoneIds.get(zonaName);
+      if (!zid) {
+        warn(`apartment "${indirizzo}" has unknown Zona "${zonaName}" — left unassigned`);
+      } else {
+        zoneId = zid;
+      }
+    }
+
+    const apt = await withRetry(`apt:${indirizzo}`, () =>
+      prisma.apartment.upsert({
+        where: { airtableId: rec.id },
+        create: {
+          airtableId: rec.id,
+          name: indirizzo,
+          address: indirizzo,
+          bnbCode,
+          zoneId,
+          maxGuests,
+          hostId,
+          cleanerNotes,
+          active: true,
+        },
+        update: {
+          name: indirizzo,
+          address: indirizzo,
+          bnbCode,
+          zoneId,
+          maxGuests,
+          hostId,
+          cleanerNotes,
+          active: true,
+        },
+      }),
+    );
+    aptUpserts++;
+
+    const activeLinenTypes = Array.from(kit.keys());
+    const icalActive: Array<{ source: IcalSource; url: string }> = [];
+    for (const { airtable, source } of ICAL_COLUMNS) {
+      const url = toStr(f[airtable]);
+      if (url) icalActive.push({ source, url });
+    }
+    const activeSources = icalActive.map((i) => i.source);
+
+    const ops: Prisma.PrismaPromise<unknown>[] = [];
+    for (const [linenType, qty] of kit) {
+      ops.push(
+        prisma.kitItem.upsert({
+          where: { apartmentId_linenType: { apartmentId: apt.id, linenType } },
+          create: { apartmentId: apt.id, linenType, quantity: qty },
+          update: { quantity: qty },
+        }),
+        prisma.linenStock.upsert({
+          where: { apartmentId_linenType: { apartmentId: apt.id, linenType } },
+          create: { apartmentId: apt.id, linenType, quantity: qty },
+          update: { quantity: qty },
+        }),
+      );
+    }
+    for (const { source, url } of icalActive) {
+      ops.push(
+        prisma.icalUrl.upsert({
+          where: { apartmentId_source: { apartmentId: apt.id, source } },
+          create: { apartmentId: apt.id, source, url, active: true },
+          update: { url, active: true },
+        }),
+      );
+    }
+    ops.push(
+      prisma.kitItem.deleteMany({
+        where: {
+          apartmentId: apt.id,
+          ...(activeLinenTypes.length > 0 ? { linenType: { notIn: activeLinenTypes } } : {}),
+        },
+      }),
+      prisma.linenStock.deleteMany({
+        where: {
+          apartmentId: apt.id,
+          ...(activeLinenTypes.length > 0 ? { linenType: { notIn: activeLinenTypes } } : {}),
+        },
+      }),
+      prisma.icalUrl.deleteMany({
+        where: {
+          apartmentId: apt.id,
+          ...(activeSources.length > 0 ? { source: { notIn: activeSources } } : {}),
+        },
+      }),
+    );
+
+    await withRetry(`apt:tx:${indirizzo}`, () => prisma.$transaction(ops));
+    kitUpserts += kit.size;
+    icalUpserts += icalActive.length;
+
+    done++;
+    if (done % 25 === 0) console.log(`  ...${done}/${records.length} apartments processed`);
+  });
+
+  console.log(`  upserted ${aptUpserts} apartments, ${kitUpserts} kit items, ${icalUpserts} ical urls`);
+  return { hosts: hostIdBySlug.size, apartments: aptUpserts, kitItems: kitUpserts, icalUrls: icalUpserts };
+}
+
+async function main() {
+  const start = Date.now();
+  console.log('=== Airtable → Postgres sync ===');
+  console.log(`Base: ${AIRTABLE_BASE_ID}`);
+  console.log(`Chunk size: ${APT_CHUNK_SIZE}`);
+  console.log('');
+
+  const zoneIds = await syncZones();
+  const cleanerStats = await syncCleaners(zoneIds);
+  const aptStats = await syncApartments(zoneIds);
+
+  const counts = {
+    zones: await prisma.zone.count(),
+    hosts: await prisma.host.count(),
+    apartments: await prisma.apartment.count(),
+    kitItems: await prisma.kitItem.count(),
+    linenStock: await prisma.linenStock.count(),
+    icalUrls: await prisma.icalUrl.count(),
+    cleaners: await prisma.cleaner.count(),
+    cleanerZones: await prisma.cleanerZone.count(),
+  };
+
+  const elapsed = ((Date.now() - start) / 1000).toFixed(1);
+  console.log('');
+  console.log('=== Sync complete ===');
+  console.log(`Elapsed: ${elapsed}s`);
+  console.log('Final counts:');
+  console.log(`  Zone:         ${counts.zones}`);
+  console.log(`  Host:         ${counts.hosts}`);
+  console.log(`  Apartment:    ${counts.apartments}`);
+  console.log(`  KitItem:      ${counts.kitItems}`);
+  console.log(`  LinenStock:   ${counts.linenStock}`);
+  console.log(`  IcalUrl:      ${counts.icalUrls}`);
+  console.log(`  Cleaner:      ${counts.cleaners}`);
+  console.log(`  CleanerZone:  ${counts.cleanerZones}`);
+
+  if (warnings.length > 0) {
+    console.log('');
+    console.log(`Warnings (${warnings.length}):`);
+    for (const w of warnings) console.log(`  - ${w}`);
+  } else {
+    console.log('');
+    console.log('No warnings.');
+  }
+}
+
+main()
+  .catch((err) => {
+    console.error('Sync failed:', err);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());
