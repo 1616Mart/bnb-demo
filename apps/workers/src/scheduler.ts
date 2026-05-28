@@ -2,14 +2,16 @@ import cron from 'node-cron';
 import pino from 'pino';
 import http from 'node:http';
 import { runSync, prisma, type SyncResult } from './airtable-sync.js';
+import { runIcalSync, type IcalSyncResult } from './ical-sync.js';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 
 const SYNC_SCHEDULE = process.env.SYNC_SCHEDULE ?? '0 * * * *';
+const ICAL_SCHEDULE = process.env.ICAL_SCHEDULE ?? '*/30 * * * *';
 const HEALTH_PORT = Number.parseInt(process.env.HEALTH_PORT ?? '3001', 10);
 const SHUTDOWN_TIMEOUT_MS = 5 * 60 * 1000;
 
-type SyncLog = {
+type AirtableSyncLog = {
   startedAt: string;
   finishedAt: string;
   durationMs: number;
@@ -19,24 +21,49 @@ type SyncLog = {
   error?: string;
 };
 
-let isRunning = false;
-let lastSync: SyncLog | null = null;
-let runCount = 0;
+type IcalSyncLog = {
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  success: boolean;
+  feedsProcessed?: number;
+  feedsFailed?: number;
+  bookingsUpserted?: number;
+  bookingsCancelled?: number;
+  cleaningsCreated?: number;
+  warnings?: number;
+  error?: string;
+};
 
-async function tick(trigger: 'cron' | 'startup' | 'manual') {
-  if (isRunning) {
-    logger.warn({ event: 'sync.skip', trigger }, 'previous sync still running — skipping this tick');
+const airtable = {
+  isRunning: false,
+  runCount: 0,
+  lastSync: null as AirtableSyncLog | null,
+};
+
+const ical = {
+  isRunning: false,
+  runCount: 0,
+  lastSync: null as IcalSyncLog | null,
+};
+
+async function tickAirtable(trigger: 'cron' | 'startup' | 'manual') {
+  if (airtable.isRunning) {
+    logger.warn({ event: 'airtable.skip', trigger }, 'Airtable sync still running — skip');
     return;
   }
-  isRunning = true;
-  runCount += 1;
+  airtable.isRunning = true;
+  airtable.runCount += 1;
   const startedAt = new Date();
-  logger.info({ event: 'sync.start', trigger, runCount, startedAt: startedAt.toISOString() }, 'sync started');
+  logger.info(
+    { event: 'airtable.start', trigger, runCount: airtable.runCount, startedAt: startedAt.toISOString() },
+    'Airtable sync started',
+  );
 
   try {
     const result = await runSync();
     const finishedAt = new Date();
-    lastSync = {
+    airtable.lastSync = {
       startedAt: startedAt.toISOString(),
       finishedAt: finishedAt.toISOString(),
       durationMs: result.durationMs,
@@ -46,27 +73,85 @@ async function tick(trigger: 'cron' | 'startup' | 'manual') {
     };
     logger.info(
       {
-        event: 'sync.complete',
-        runCount,
+        event: 'airtable.complete',
+        runCount: airtable.runCount,
         durationMs: result.durationMs,
         counts: result.counts,
         warnings: result.warnings.length,
       },
-      `sync completed in ${(result.durationMs / 1000).toFixed(1)}s`,
+      `Airtable sync completed in ${(result.durationMs / 1000).toFixed(1)}s`,
     );
   } catch (err) {
     const finishedAt = new Date();
     const message = err instanceof Error ? err.message : String(err);
-    lastSync = {
+    airtable.lastSync = {
       startedAt: startedAt.toISOString(),
       finishedAt: finishedAt.toISOString(),
       durationMs: finishedAt.getTime() - startedAt.getTime(),
       success: false,
       error: message,
     };
-    logger.error({ event: 'sync.error', runCount, err: message }, 'sync failed');
+    logger.error({ event: 'airtable.error', runCount: airtable.runCount, err: message }, 'Airtable sync failed');
   } finally {
-    isRunning = false;
+    airtable.isRunning = false;
+  }
+}
+
+async function tickIcal(trigger: 'cron' | 'startup' | 'manual') {
+  if (ical.isRunning) {
+    logger.warn({ event: 'ical.skip', trigger }, 'iCal sync still running — skip');
+    return;
+  }
+  ical.isRunning = true;
+  ical.runCount += 1;
+  const startedAt = new Date();
+  logger.info(
+    { event: 'ical.start', trigger, runCount: ical.runCount, startedAt: startedAt.toISOString() },
+    'iCal sync started',
+  );
+
+  try {
+    const result: IcalSyncResult = await runIcalSync();
+    const finishedAt = new Date();
+    ical.lastSync = {
+      startedAt: startedAt.toISOString(),
+      finishedAt: finishedAt.toISOString(),
+      durationMs: result.durationMs,
+      success: true,
+      feedsProcessed: result.feedsProcessed,
+      feedsFailed: result.feedsFailed,
+      bookingsUpserted: result.bookingsUpserted,
+      bookingsCancelled: result.bookingsCancelled,
+      cleaningsCreated: result.cleaningsCreated,
+      warnings: result.warnings.length,
+    };
+    logger.info(
+      {
+        event: 'ical.complete',
+        runCount: ical.runCount,
+        durationMs: result.durationMs,
+        feedsProcessed: result.feedsProcessed,
+        feedsFailed: result.feedsFailed,
+        bookingsUpserted: result.bookingsUpserted,
+        bookingsCancelled: result.bookingsCancelled,
+        cleaningsCreated: result.cleaningsCreated,
+        warnings: result.warnings.length,
+      },
+      `iCal sync completed in ${(result.durationMs / 1000).toFixed(1)}s`,
+    );
+  } catch (err) {
+    const finishedAt = new Date();
+    const message = err instanceof Error ? err.message : String(err);
+    ical.lastSync = {
+      startedAt: startedAt.toISOString(),
+      finishedAt: finishedAt.toISOString(),
+      durationMs: finishedAt.getTime() - startedAt.getTime(),
+      success: false,
+      error: message,
+    };
+    logger.error({ event: 'ical.error', runCount: ical.runCount, err: message }, 'iCal sync failed');
+  } finally {
+    ical.isRunning = false;
   }
 }
 
@@ -76,24 +161,51 @@ const server = http.createServer((req, res) => {
     res.end(
       JSON.stringify({
         status: 'ok',
+        airtable: {
+          schedule: SYNC_SCHEDULE,
+          isRunning: airtable.isRunning,
+          runCount: airtable.runCount,
+          lastSync: airtable.lastSync,
+        },
+        ical: {
+          schedule: ICAL_SCHEDULE,
+          isRunning: ical.isRunning,
+          runCount: ical.runCount,
+          lastSync: ical.lastSync,
+        },
+        // Backwards-compat with the previous shape (dashboard /api/sync/status)
         schedule: SYNC_SCHEDULE,
-        isRunning,
-        runCount,
-        lastSync,
+        isRunning: airtable.isRunning,
+        runCount: airtable.runCount,
+        lastSync: airtable.lastSync,
       }),
     );
     return;
   }
 
   if (req.method === 'POST' && req.url === '/sync') {
-    if (isRunning) {
+    if (airtable.isRunning) {
       res.writeHead(409, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Sync già in corso' }));
       return;
     }
     const triggeredAt = new Date().toISOString();
-    logger.info({ event: 'sync.trigger.http' }, '🔁 Sync triggered manually via HTTP');
-    void tick('manual');
+    logger.info({ event: 'airtable.trigger.http' }, '🔁 Airtable sync triggered via HTTP');
+    void tickAirtable('manual');
+    res.writeHead(202, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'started', triggeredAt }));
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/ical/sync') {
+    if (ical.isRunning) {
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'iCal sync già in corso' }));
+      return;
+    }
+    const triggeredAt = new Date().toISOString();
+    logger.info({ event: 'ical.trigger.http' }, '🔁 iCal sync triggered via HTTP');
+    void tickIcal('manual');
     res.writeHead(202, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ status: 'started', triggeredAt }));
     return;
@@ -107,13 +219,21 @@ server.listen(HEALTH_PORT, () => {
   logger.info({ event: 'health.listen', port: HEALTH_PORT }, `health server listening on :${HEALTH_PORT}/health`);
 });
 
-const task = cron.schedule(SYNC_SCHEDULE, () => {
-  void tick('cron');
+const airtableTask = cron.schedule(SYNC_SCHEDULE, () => {
+  void tickAirtable('cron');
 });
-logger.info({ event: 'scheduler.start', schedule: SYNC_SCHEDULE }, `scheduler armed with "${SYNC_SCHEDULE}"`);
+logger.info({ event: 'scheduler.start', schedule: SYNC_SCHEDULE }, `Airtable scheduler armed with "${SYNC_SCHEDULE}"`);
+
+const icalTask = cron.schedule(ICAL_SCHEDULE, () => {
+  void tickIcal('cron');
+});
+logger.info({ event: 'scheduler.ical.start', schedule: ICAL_SCHEDULE }, `iCal scheduler armed with "${ICAL_SCHEDULE}"`);
 
 if (process.env.SYNC_ON_STARTUP === 'true') {
-  void tick('startup');
+  void tickAirtable('startup');
+}
+if (process.env.ICAL_SYNC_ON_STARTUP === 'true') {
+  void tickIcal('startup');
 }
 
 let shuttingDown = false;
@@ -122,15 +242,16 @@ async function shutdown(signal: string) {
   shuttingDown = true;
   logger.info({ event: 'shutdown.start', signal }, `received ${signal}, shutting down`);
 
-  task.stop();
+  airtableTask.stop();
+  icalTask.stop();
 
-  if (isRunning) {
-    logger.info({ event: 'shutdown.wait' }, `waiting up to ${SHUTDOWN_TIMEOUT_MS / 1000}s for in-flight sync`);
+  if (airtable.isRunning || ical.isRunning) {
+    logger.info({ event: 'shutdown.wait' }, `waiting up to ${SHUTDOWN_TIMEOUT_MS / 1000}s for in-flight sync(s)`);
     const deadline = Date.now() + SHUTDOWN_TIMEOUT_MS;
-    while (isRunning && Date.now() < deadline) {
+    while ((airtable.isRunning || ical.isRunning) && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 500));
     }
-    if (isRunning) {
+    if (airtable.isRunning || ical.isRunning) {
       logger.warn({ event: 'shutdown.timeout' }, 'sync did not finish in time, forcing exit');
     }
   }

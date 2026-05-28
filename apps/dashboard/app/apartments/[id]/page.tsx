@@ -83,26 +83,43 @@ export default async function ApartmentDetailPage({
 }) {
   const { id } = await params
 
-  const [apartment, hostOptions, zoneOptions] = await Promise.all([
-    prisma.apartment.findUnique({
-      where: { id },
-      include: {
-        host: true,
-        zone: true,
-        kit: true,
-        stockItems: true,
-        icalUrls: true,
-      },
-    }),
-    prisma.host.findMany({
-      orderBy: { name: "asc" },
-      select: { id: true, name: true },
-    }),
-    prisma.zone.findMany({
-      orderBy: { name: "asc" },
-      select: { id: true, name: true },
-    }),
-  ])
+  const now = new Date()
+  const [apartment, hostOptions, zoneOptions, upcomingBookings, pastBookings, cleanings] =
+    await Promise.all([
+      prisma.apartment.findUnique({
+        where: { id },
+        include: {
+          host: true,
+          zone: true,
+          kit: true,
+          stockItems: true,
+          icalUrls: true,
+        },
+      }),
+      prisma.host.findMany({
+        orderBy: { name: "asc" },
+        select: { id: true, name: true },
+      }),
+      prisma.zone.findMany({
+        orderBy: { name: "asc" },
+        select: { id: true, name: true },
+      }),
+      prisma.booking.findMany({
+        where: { apartmentId: id, checkOut: { gte: now } },
+        orderBy: { checkIn: "asc" },
+      }),
+      prisma.booking.findMany({
+        where: { apartmentId: id, checkOut: { lt: now } },
+        orderBy: { checkOut: "desc" },
+        take: 10,
+      }),
+      prisma.cleaning.findMany({
+        where: { apartmentId: id },
+        orderBy: { scheduledFor: "asc" },
+        include: { cleaner: { select: { name: true } } },
+        take: 50,
+      }),
+    ])
 
   if (!apartment) {
     notFound()
@@ -307,29 +324,154 @@ export default async function ApartmentDetailPage({
           </Card>
         </TabsContent>
 
-        <TabsContent value="calendario">
+        <TabsContent value="calendario" className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>Calendario</CardTitle>
+              <CardTitle>Prossime prenotazioni</CardTitle>
+              <CardDescription>
+                Sincronizzate dai feed iCal collegati
+              </CardDescription>
             </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">
-                Le prenotazioni appariranno qui quando configureremo il sync
-                iCal.
-              </p>
+            <CardContent className="px-0 pb-0">
+              {upcomingBookings.length === 0 ? (
+                <p className="px-6 pb-6 text-sm text-muted-foreground">
+                  Nessuna prenotazione futura.
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-card-muted hover:bg-card-muted">
+                      <TableHead className="px-6">Check-in</TableHead>
+                      <TableHead>Check-out</TableHead>
+                      <TableHead>Notti</TableHead>
+                      <TableHead>Source</TableHead>
+                      <TableHead className="px-6">Stato</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {upcomingBookings.map((b) => (
+                      <TableRow key={b.id} className="border-border">
+                        <TableCell className="px-6 font-medium">
+                          {formatDate(b.checkIn)}
+                        </TableCell>
+                        <TableCell>{formatDate(b.checkOut)}</TableCell>
+                        <TableCell>{nights(b.checkIn, b.checkOut)}</TableCell>
+                        <TableCell>
+                          <Badge variant="neutral">{b.source}</Badge>
+                        </TableCell>
+                        <TableCell className="px-6">
+                          {b.status === "CONFIRMED" ? (
+                            <Badge variant="success">Confermata</Badge>
+                          ) : (
+                            <Badge variant="error">Cancellata</Badge>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
             </CardContent>
           </Card>
+
+          {pastBookings.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Storico recente</CardTitle>
+                <CardDescription>
+                  Ultime {pastBookings.length} prenotazioni passate
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="px-0 pb-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-card-muted hover:bg-card-muted">
+                      <TableHead className="px-6">Check-in</TableHead>
+                      <TableHead>Check-out</TableHead>
+                      <TableHead>Notti</TableHead>
+                      <TableHead>Source</TableHead>
+                      <TableHead className="px-6">Stato</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {pastBookings.map((b) => (
+                      <TableRow
+                        key={b.id}
+                        className="border-border text-muted-foreground"
+                      >
+                        <TableCell className="px-6">
+                          {formatDate(b.checkIn)}
+                        </TableCell>
+                        <TableCell>{formatDate(b.checkOut)}</TableCell>
+                        <TableCell>{nights(b.checkIn, b.checkOut)}</TableCell>
+                        <TableCell>
+                          <Badge variant="neutral">{b.source}</Badge>
+                        </TableCell>
+                        <TableCell className="px-6">
+                          {b.status === "CONFIRMED" ? (
+                            <Badge variant="neutral">Confermata</Badge>
+                          ) : (
+                            <Badge variant="error">Cancellata</Badge>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          ) : null}
         </TabsContent>
 
         <TabsContent value="pulizie">
           <Card>
             <CardHeader>
-              <CardTitle>Pulizie</CardTitle>
+              <CardTitle>Pulizie programmate</CardTitle>
+              <CardDescription>
+                Generate automaticamente da check-out delle prenotazioni
+              </CardDescription>
             </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">
-                Lo storico apparirà qui quando il bot Telegram sarà attivo.
-              </p>
+            <CardContent className="px-0 pb-0">
+              {cleanings.length === 0 ? (
+                <p className="px-6 pb-6 text-sm text-muted-foreground">
+                  Nessuna pulizia programmata.
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-card-muted hover:bg-card-muted">
+                      <TableHead className="px-6">Data</TableHead>
+                      <TableHead>Stato</TableHead>
+                      <TableHead>Cleaner</TableHead>
+                      <TableHead className="px-6">Note</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {cleanings.map((c) => (
+                      <TableRow key={c.id} className="border-border">
+                        <TableCell className="px-6 font-medium">
+                          {formatDate(c.scheduledFor)}
+                        </TableCell>
+                        <TableCell>
+                          <CleaningStatusBadge status={c.status} />
+                        </TableCell>
+                        <TableCell>
+                          {c.cleaner ? (
+                            c.cleaner.name
+                          ) : (
+                            <span className="text-xs text-muted-foreground">
+                              non assegnato
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell className="px-6 text-muted-foreground">
+                          {c.notes ?? "—"}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -353,4 +495,34 @@ function Field({ label, value }: { label: string; value: string | null }) {
       </dd>
     </div>
   )
+}
+
+const DATE_FORMATTER = new Intl.DateTimeFormat("it-IT", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+})
+
+function formatDate(d: Date): string {
+  return DATE_FORMATTER.format(d)
+}
+
+function nights(checkIn: Date, checkOut: Date): number {
+  const ms = checkOut.getTime() - checkIn.getTime()
+  return Math.max(1, Math.round(ms / (1000 * 60 * 60 * 24)))
+}
+
+const CLEANING_STATUS_LABEL: Record<string, { label: string; variant: "success" | "warning" | "neutral" | "error" }> = {
+  SCHEDULED: { label: "Programmata", variant: "neutral" },
+  IN_PROGRESS: { label: "In corso", variant: "warning" },
+  COMPLETED: { label: "Completata", variant: "success" },
+  MISSED: { label: "Saltata", variant: "error" },
+}
+
+function CleaningStatusBadge({ status }: { status: string }) {
+  const meta = CLEANING_STATUS_LABEL[status] ?? {
+    label: status,
+    variant: "neutral" as const,
+  }
+  return <Badge variant={meta.variant}>{meta.label}</Badge>
 }
