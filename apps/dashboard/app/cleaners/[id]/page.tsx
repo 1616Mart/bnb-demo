@@ -132,6 +132,30 @@ export default async function CleanerDetailPage({
                   label="Stato"
                   value={cleaner.active ? "Attivo" : "Archiviato"}
                 />
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    PIN bot Telegram
+                  </dt>
+                  <dd className="mt-1 font-mono text-sm">
+                    {cleaner.pin ? (
+                      cleaner.pin
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Telegram
+                  </dt>
+                  <dd className="mt-1">
+                    {cleaner.telegramChatId ? (
+                      <Badge variant="success">Connesso</Badge>
+                    ) : (
+                      <Badge variant="neutral">Non connesso</Badge>
+                    )}
+                  </dd>
+                </div>
                 <div className="sm:col-span-2">
                   <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     Zone coperte

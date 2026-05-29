@@ -151,15 +151,17 @@ enum CleaningStatus {
 }
 
 model Cleaner {
-  id           String        @id @default(cuid())
-  airtableId   String?       @unique
-  name         String
-  phone        String?       @unique
-  cleanerGroup String?
-  active       Boolean       @default(true)
-  zones        CleanerZone[]
-  cleanings    Cleaning[]
-  createdAt    DateTime      @default(now())
+  id             String        @id @default(cuid())
+  airtableId     String?       @unique
+  name           String
+  phone          String?       @unique
+  cleanerGroup   String?
+  active         Boolean       @default(true)
+  pin            String?       @unique
+  telegramChatId String?       @unique
+  zones          CleanerZone[]
+  cleanings      Cleaning[]
+  createdAt      DateTime      @default(now())
 }
 
 model CleanerZone {

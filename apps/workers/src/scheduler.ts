@@ -1,15 +1,20 @@
 import cron from 'node-cron';
 import pino from 'pino';
 import http from 'node:http';
+import type { Bot } from 'grammy';
 import { runSync, prisma, type SyncResult } from './airtable-sync.js';
 import { runIcalSync, type IcalSyncResult } from './ical-sync.js';
+import { assignDailyCleanings } from './telegram/assign-cleanings.js';
+import { createCleanerBot, sendTodayCleaningsForCleaner } from './telegram/cleaner-bot.js';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 
 const SYNC_SCHEDULE = process.env.SYNC_SCHEDULE ?? '0 * * * *';
 const ICAL_SCHEDULE = process.env.ICAL_SCHEDULE ?? '*/30 * * * *';
+const MORNING_NOTIFICATION_SCHEDULE = process.env.MORNING_NOTIFICATION_SCHEDULE ?? '0 8 * * *';
 const HEALTH_PORT = Number.parseInt(process.env.HEALTH_PORT ?? '3001', 10);
 const SHUTDOWN_TIMEOUT_MS = 5 * 60 * 1000;
+const TELEGRAM_TOKEN = process.env.TELEGRAM_CLEANER_BOT_TOKEN;
 
 type AirtableSyncLog = {
   startedAt: string;
@@ -211,6 +216,50 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === 'POST' && req.url === '/assign') {
+    logger.info({ event: 'assign.trigger.http' }, '🔁 Cleaning assignment triggered via HTTP');
+    void assignDailyCleanings()
+      .then((result) => {
+        logger.info(
+          {
+            event: 'assign.complete',
+            candidates: result.candidates,
+            assigned: result.assigned,
+            skippedNoZone: result.skippedNoZone,
+            skippedNoCleaner: result.skippedNoCleaner,
+          },
+          `assigned ${result.assigned}/${result.candidates} cleanings`,
+        );
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            status: 'done',
+            assigned: result.assigned,
+            candidates: result.candidates,
+            skippedNoZone: result.skippedNoZone,
+            skippedNoCleaner: result.skippedNoCleaner,
+            warnings: result.warnings,
+          }),
+        );
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error({ event: 'assign.error', err: msg }, 'assignment failed');
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: 'error', error: msg }));
+      });
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/morning') {
+    const triggeredAt = new Date().toISOString();
+    logger.info({ event: 'morning.trigger.http' }, '🔁 Morning notification triggered via HTTP');
+    void runMorningNotification();
+    res.writeHead(202, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'started', triggeredAt }));
+    return;
+  }
+
   res.writeHead(404);
   res.end();
 });
@@ -229,11 +278,97 @@ const icalTask = cron.schedule(ICAL_SCHEDULE, () => {
 });
 logger.info({ event: 'scheduler.ical.start', schedule: ICAL_SCHEDULE }, `iCal scheduler armed with "${ICAL_SCHEDULE}"`);
 
+// === Telegram cleaner bot ===
+let cleanerBot: Bot | null = null;
+
+async function runMorningNotification() {
+  logger.info({ event: 'morning.start' }, 'morning notification: running assignment + dispatch');
+  try {
+    const result = await assignDailyCleanings();
+    logger.info(
+      {
+        event: 'morning.assigned',
+        candidates: result.candidates,
+        assigned: result.assigned,
+        skippedNoZone: result.skippedNoZone,
+        skippedNoCleaner: result.skippedNoCleaner,
+        warnings: result.warnings.length,
+      },
+      `assigned ${result.assigned}/${result.candidates} cleanings`,
+    );
+    for (const w of result.warnings.slice(0, 20)) {
+      logger.warn({ event: 'morning.warn' }, w);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error({ event: 'morning.assign.error', err: msg }, 'assignment failed');
+    return;
+  }
+
+  if (!cleanerBot) {
+    logger.info({ event: 'morning.skip.bot' }, 'no bot configured, skipping cleaner notifications');
+    return;
+  }
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  const cleaners = await prisma.cleaner.findMany({
+    where: {
+      active: true,
+      telegramChatId: { not: null },
+      cleanings: {
+        some: {
+          scheduledFor: { gte: today, lt: tomorrow },
+          status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
+        },
+      },
+    },
+    select: { id: true, name: true, telegramChatId: true },
+  });
+  let notified = 0;
+  for (const cleaner of cleaners) {
+    const res = await sendTodayCleaningsForCleaner(cleanerBot, cleaner);
+    if (res.error) {
+      logger.warn({ event: 'morning.notify.fail', cleaner: cleaner.name, err: res.error });
+    } else if (res.sent > 0) {
+      notified++;
+    }
+  }
+  logger.info({ event: 'morning.complete', notified, candidates: cleaners.length }, 'morning notification complete');
+}
+
+const morningTask = cron.schedule(MORNING_NOTIFICATION_SCHEDULE, () => {
+  void runMorningNotification();
+});
+logger.info(
+  { event: 'scheduler.morning.start', schedule: MORNING_NOTIFICATION_SCHEDULE },
+  `Morning notification cron armed with "${MORNING_NOTIFICATION_SCHEDULE}"`,
+);
+
+if (TELEGRAM_TOKEN) {
+  cleanerBot = createCleanerBot(TELEGRAM_TOKEN);
+  cleanerBot
+    .start({ drop_pending_updates: false, onStart: (info) => {
+      logger.info({ event: 'bot.start', username: info.username }, `Cleaner bot @${info.username} started`);
+    }})
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error({ event: 'bot.start.error', err: msg }, 'Cleaner bot failed to start');
+    });
+} else {
+  logger.warn({ event: 'bot.skip' }, 'TELEGRAM_CLEANER_BOT_TOKEN non configurato, bot Telegram disabilitato');
+}
+
 if (process.env.SYNC_ON_STARTUP === 'true') {
   void tickAirtable('startup');
 }
 if (process.env.ICAL_SYNC_ON_STARTUP === 'true') {
   void tickIcal('startup');
+}
+if (process.env.MORNING_NOTIFICATION_ON_STARTUP === 'true') {
+  void runMorningNotification();
 }
 
 let shuttingDown = false;
@@ -244,6 +379,17 @@ async function shutdown(signal: string) {
 
   airtableTask.stop();
   icalTask.stop();
+  morningTask.stop();
+
+  if (cleanerBot) {
+    try {
+      await cleanerBot.stop();
+      logger.info({ event: 'bot.stop' }, 'Cleaner bot stopped');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn({ event: 'bot.stop.error', err: msg }, 'Cleaner bot stop error');
+    }
+  }
 
   if (airtable.isRunning || ical.isRunning) {
     logger.info({ event: 'shutdown.wait' }, `waiting up to ${SHUTDOWN_TIMEOUT_MS / 1000}s for in-flight sync(s)`);

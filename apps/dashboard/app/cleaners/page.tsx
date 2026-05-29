@@ -88,6 +88,8 @@ export default async function CleanersPage() {
                 <TableHead>Telefono</TableHead>
                 <TableHead>Gruppo</TableHead>
                 <TableHead>Zone coperte</TableHead>
+                <TableHead>PIN</TableHead>
+                <TableHead>Telegram</TableHead>
                 <TableHead className="px-6 text-right">Azioni</TableHead>
               </TableRow>
             </TableHeader>
@@ -138,6 +140,20 @@ export default async function CleanersPage() {
                             </Badge>
                           ))}
                       </div>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {cleaner.pin ? (
+                      <span className="font-mono text-sm">{cleaner.pin}</span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {cleaner.telegramChatId ? (
+                      <Badge variant="success">Connesso</Badge>
+                    ) : (
+                      <Badge variant="neutral">Non connesso</Badge>
                     )}
                   </TableCell>
                   <TableCell className="px-6 text-right">
