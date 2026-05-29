@@ -37,6 +37,7 @@ model Apartment {
   kit          KitItem[]
   bookings     Booking[]
   cleanings    Cleaning[]
+  deliveries   Delivery[]
   stockItems   LinenStock[]
   cleanerNotes String?
   active       Boolean      @default(true)
@@ -190,6 +191,7 @@ model Cleaning {
   photoKitchenUrl  String?
   notes            String?
   movements        LinenMovement[]
+  delivery         Delivery?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 
@@ -205,4 +207,101 @@ model LinenMovement {
   qtyIn      Int       @default(0)
   qtyOut     Int       @default(0)
   createdAt  DateTime  @default(now())
+}
+
+// === MAGAZZINO ===
+
+model Warehouse {
+  id             String     @id @default(cuid())
+  airtableId     String?    @unique
+  name           String
+  phone          String?
+  pin            String?    @unique
+  telegramChatId String?    @unique
+  active         Boolean    @default(true)
+  deliveries     Delivery[]
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+}
+
+model WarehouseStock {
+  id            String    @id @default(cuid())
+  airtableId    String?   @unique
+  linenType     LinenType @unique
+  total         Int       @default(0)
+  minThreshold  Int       @default(0)
+  lastAlertSent DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+enum DeliveryStatus {
+  SCHEDULED
+  DELIVERED
+  SKIPPED
+  PROBLEM
+}
+
+model Delivery {
+  id           String         @id @default(cuid())
+  apartmentId  String
+  apartment    Apartment      @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  cleaningId   String?        @unique
+  cleaning     Cleaning?      @relation(fields: [cleaningId], references: [id], onDelete: SetNull)
+  warehouseId  String?
+  warehouse    Warehouse?     @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  scheduledFor DateTime
+  status       DeliveryStatus @default(SCHEDULED)
+  deliveredAt  DateTime?
+  notes        String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([scheduledFor])
+  @@index([apartmentId])
+}
+
+// === MANAGEMENT / ALERTS ===
+
+model Manager {
+  id             String   @id @default(cuid())
+  name           String
+  phone          String?
+  pin            String?  @unique
+  telegramChatId String?  @unique
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+enum AlertType {
+  LINEN_ANOMALY
+  STOCK_LOW
+  DELIVERY_SKIPPED
+  DELIVERY_PROBLEM
+  CLEANING_OVERDUE
+  SYSTEM
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  ERROR
+}
+
+model Alert {
+  id             String        @id @default(cuid())
+  type           AlertType
+  severity       AlertSeverity @default(INFO)
+  title          String
+  message        String
+  contextJson    Json?
+  acknowledged   Boolean       @default(false)
+  acknowledgedAt DateTime?
+  acknowledgedBy String?
+  createdAt      DateTime      @default(now())
+
+  @@index([createdAt])
+  @@index([acknowledged])
+  @@index([type])
 }

@@ -3,13 +3,17 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
+  Bell,
   Building2,
   Calendar,
   Home,
   LogOut,
   MapPin,
   Package,
+  Truck,
   Users,
+  UserCog,
+  Warehouse,
   type LucideIcon,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -29,6 +33,10 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/cleaners", label: "Cleaner", icon: Users },
   { href: "/zones", label: "Zone", icon: MapPin },
   { href: "/linen", label: "Biancheria", icon: Package },
+  { href: "/warehouse", label: "Magazzino", icon: Warehouse },
+  { href: "/deliveries", label: "Consegne", icon: Truck },
+  { href: "/alerts", label: "Alert", icon: Bell },
+  { href: "/managers", label: "Manager", icon: UserCog },
 ]
 
 function isActive(pathname: string, href: string): boolean {

@@ -39,6 +39,10 @@ function getPageTitle(pathname: string): string {
   if (pathname === "/zones") return "Zone"
   if (pathname.startsWith("/zones/")) return "Dettaglio zona"
   if (pathname === "/linen") return "Biancheria"
+  if (pathname === "/warehouse") return "Magazzino"
+  if (pathname === "/deliveries") return "Consegne"
+  if (pathname === "/alerts") return "Alert"
+  if (pathname === "/managers") return "Manager"
   return "Mister Help"
 }
 

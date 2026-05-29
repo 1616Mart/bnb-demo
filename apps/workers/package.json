@@ -6,7 +6,12 @@
   "scripts": {
     "start": "tsx src/scheduler.ts",
     "sync": "tsx src/airtable-sync.ts",
-    "generate-pins": "tsx src/scripts/generate-pins.ts"
+    "generate-pins": "tsx src/scripts/generate-pins.ts",
+    "generate-warehouse-pins": "tsx src/scripts/generate-warehouse-pins.ts",
+    "seed-warehouse": "tsx src/scripts/seed-warehouse.ts",
+    "create-inventario-table": "tsx src/scripts/create-inventario-table.ts",
+    "seed-manager": "tsx src/scripts/seed-manager.ts",
+    "generate-manager-pins": "tsx src/scripts/generate-manager-pins.ts"
   },
   "dependencies": {
     "@bnb-ops/db": "workspace:*",

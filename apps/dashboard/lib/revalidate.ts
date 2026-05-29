@@ -9,3 +9,11 @@ export function revalidateCleaners() {
   revalidatePath("/cleaners")
   revalidatePath("/cleaners/[id]", "page")
 }
+
+export function revalidateWarehouse() {
+  revalidatePath("/warehouse")
+}
+
+export function revalidateManagers() {
+  revalidatePath("/managers")
+}

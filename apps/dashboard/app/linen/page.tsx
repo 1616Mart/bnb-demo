@@ -60,7 +60,7 @@ const LINEN_LABELS: Record<LinenType, string> = {
 }
 
 export default async function LinenPage() {
-  const [kitTotals, stockTotals, hosts] = await Promise.all([
+  const [kitTotals, stockTotals, hosts, warehouseStocks] = await Promise.all([
     prisma.kitItem.groupBy({
       by: ["linenType"],
       _sum: { quantity: true },
@@ -78,6 +78,7 @@ export default async function LinenPage() {
         },
       },
     }),
+    prisma.warehouseStock.findMany({ orderBy: { linenType: "asc" } }),
   ])
 
   const kitByType = new Map<LinenType, number>()
@@ -128,6 +129,68 @@ export default async function LinenPage() {
           <ChevronDown className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         </div>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Inventario centrale</CardTitle>
+          <CardDescription>
+            Stock totale magazzino vs distribuito negli apt
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="px-0 pb-0">
+          {warehouseStocks.length === 0 ? (
+            <p className="px-6 pb-6 text-sm text-muted-foreground">
+              Inventario non configurato. Crea la tabella Inventario su Airtable
+              e setta <code>AIRTABLE_TABLE_INVENTARIO</code>.
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-card-muted hover:bg-card-muted">
+                  <TableHead className="px-6">Tipo</TableHead>
+                  <TableHead className="text-right">Totale</TableHead>
+                  <TableHead className="text-right">Distribuito</TableHead>
+                  <TableHead className="text-right">Residuo</TableHead>
+                  <TableHead className="text-right">Soglia</TableHead>
+                  <TableHead className="px-6">Stato</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {warehouseStocks.map((stock) => {
+                  const distributed = kitByType.get(stock.linenType) ?? 0
+                  const residual = stock.total - distributed
+                  const low = residual < stock.minThreshold
+                  return (
+                    <TableRow key={stock.id} className="border-border">
+                      <TableCell className="px-6 font-medium">
+                        {LINEN_LABELS[stock.linenType]}
+                      </TableCell>
+                      <TableCell className="text-right">{stock.total}</TableCell>
+                      <TableCell className="text-right">{distributed}</TableCell>
+                      <TableCell className="text-right font-semibold">
+                        {residual}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {stock.minThreshold}
+                      </TableCell>
+                      <TableCell className="px-6">
+                        {low ? (
+                          <Badge variant="error">Sotto soglia</Badge>
+                        ) : (
+                          <Badge variant="success">OK</Badge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+        <p className="px-6 pb-6 pt-2 text-xs text-muted-foreground">
+          Modifica questi valori nella tabella Inventario su Airtable.
+        </p>
+      </Card>
 
       <Card>
         <CardHeader>

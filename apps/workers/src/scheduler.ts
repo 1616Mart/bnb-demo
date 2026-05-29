@@ -6,15 +6,26 @@ import { runSync, prisma, type SyncResult } from './airtable-sync.js';
 import { runIcalSync, type IcalSyncResult } from './ical-sync.js';
 import { assignDailyCleanings } from './telegram/assign-cleanings.js';
 import { createCleanerBot, sendTodayCleaningsForCleaner } from './telegram/cleaner-bot.js';
+import { createMagazzinoBot } from './telegram/magazzino-bot.js';
+import { createManagerBot } from './telegram/manager-bot.js';
+import { setManagerBot } from './alerts/alert-service.js';
+import {
+  generateDeliveriesForTomorrow,
+  sendDeliveryListToWarehouses,
+} from './telegram/deliveries.js';
+import { checkStockAndAlert } from './telegram/stock-alerts.js';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 
 const SYNC_SCHEDULE = process.env.SYNC_SCHEDULE ?? '0 * * * *';
 const ICAL_SCHEDULE = process.env.ICAL_SCHEDULE ?? '*/30 * * * *';
 const MORNING_NOTIFICATION_SCHEDULE = process.env.MORNING_NOTIFICATION_SCHEDULE ?? '0 8 * * *';
+const AFTERNOON_NOTIFICATION_SCHEDULE = process.env.AFTERNOON_NOTIFICATION_SCHEDULE ?? '0 16 * * *';
 const HEALTH_PORT = Number.parseInt(process.env.HEALTH_PORT ?? '3001', 10);
 const SHUTDOWN_TIMEOUT_MS = 5 * 60 * 1000;
-const TELEGRAM_TOKEN = process.env.TELEGRAM_CLEANER_BOT_TOKEN;
+const TELEGRAM_CLEANER_TOKEN = process.env.TELEGRAM_CLEANER_BOT_TOKEN;
+const TELEGRAM_MAGAZZINO_TOKEN = process.env.TELEGRAM_MAGAZZINO_BOT_TOKEN;
+const TELEGRAM_MANAGER_TOKEN = process.env.TELEGRAM_MANAGER_BOT_TOKEN;
 
 type AirtableSyncLog = {
   startedAt: string;
@@ -86,6 +97,7 @@ async function tickAirtable(trigger: 'cron' | 'startup' | 'manual') {
       },
       `Airtable sync completed in ${(result.durationMs / 1000).toFixed(1)}s`,
     );
+    void runStockAlerts('airtable');
   } catch (err) {
     const finishedAt = new Date();
     const message = err instanceof Error ? err.message : String(err);
@@ -144,6 +156,7 @@ async function tickIcal(trigger: 'cron' | 'startup' | 'manual') {
       },
       `iCal sync completed in ${(result.durationMs / 1000).toFixed(1)}s`,
     );
+    void runStockAlerts('ical');
   } catch (err) {
     const finishedAt = new Date();
     const message = err instanceof Error ? err.message : String(err);
@@ -260,6 +273,23 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === 'POST' && req.url === '/afternoon') {
+    const triggeredAt = new Date().toISOString();
+    logger.info({ event: 'afternoon.trigger.http' }, '🔁 Afternoon notification triggered via HTTP');
+    void runAfternoonNotification();
+    res.writeHead(202, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'started', triggeredAt }));
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/stock-alert') {
+    logger.info({ event: 'stock.alert.trigger.http' }, '🔁 Stock alert triggered via HTTP');
+    void runStockAlerts('manual');
+    res.writeHead(202, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'started' }));
+    return;
+  }
+
   res.writeHead(404);
   res.end();
 });
@@ -278,8 +308,78 @@ const icalTask = cron.schedule(ICAL_SCHEDULE, () => {
 });
 logger.info({ event: 'scheduler.ical.start', schedule: ICAL_SCHEDULE }, `iCal scheduler armed with "${ICAL_SCHEDULE}"`);
 
-// === Telegram cleaner bot ===
+// === Telegram bots ===
 let cleanerBot: Bot | null = null;
+let magazzinoBot: Bot | null = null;
+let managerBot: Bot | null = null;
+
+async function runStockAlerts(trigger: string) {
+  try {
+    const result = await checkStockAndAlert();
+    logger.info(
+      {
+        event: 'stock.alert',
+        trigger,
+        checked: result.checked,
+        lowStock: result.lowStock,
+        alertsCreated: result.alertsCreated,
+      },
+      `stock alerts: ${result.lowStock} low, ${result.alertsCreated} new alerts`,
+    );
+    for (const w of result.warnings.slice(0, 10)) {
+      logger.warn({ event: 'stock.alert.warn' }, w);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error({ event: 'stock.alert.error', err: msg }, 'stock alert failed');
+  }
+}
+
+async function runAfternoonNotification() {
+  logger.info({ event: 'afternoon.start' }, 'afternoon: generate deliveries + dispatch');
+  try {
+    const gen = await generateDeliveriesForTomorrow();
+    logger.info(
+      {
+        event: 'afternoon.generated',
+        bookings: gen.bookingsFound,
+        created: gen.created,
+        skippedExisting: gen.skippedExisting,
+      },
+      `generated ${gen.created} deliveries (${gen.skippedExisting} existing skipped)`,
+    );
+    for (const w of gen.warnings.slice(0, 10)) {
+      logger.warn({ event: 'afternoon.warn' }, w);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error({ event: 'afternoon.gen.error', err: msg }, 'delivery generation failed');
+    return;
+  }
+
+  if (!magazzinoBot) {
+    logger.info({ event: 'afternoon.skip.bot' }, 'no magazzino bot, skipping warehouse notifications');
+    return;
+  }
+  try {
+    const notif = await sendDeliveryListToWarehouses(magazzinoBot);
+    logger.info(
+      {
+        event: 'afternoon.notified',
+        warehouses: notif.warehouses,
+        deliveries: notif.deliveries,
+        sent: notif.sent,
+      },
+      `notified ${notif.warehouses} warehouses about ${notif.deliveries} deliveries (${notif.sent} messages)`,
+    );
+    for (const w of notif.warnings.slice(0, 10)) {
+      logger.warn({ event: 'afternoon.notify.warn' }, w);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error({ event: 'afternoon.notify.error', err: msg }, 'warehouse notification failed');
+  }
+}
 
 async function runMorningNotification() {
   logger.info({ event: 'morning.start' }, 'morning notification: running assignment + dispatch');
@@ -347,18 +447,55 @@ logger.info(
   `Morning notification cron armed with "${MORNING_NOTIFICATION_SCHEDULE}"`,
 );
 
-if (TELEGRAM_TOKEN) {
-  cleanerBot = createCleanerBot(TELEGRAM_TOKEN);
+const afternoonTask = cron.schedule(AFTERNOON_NOTIFICATION_SCHEDULE, () => {
+  void runAfternoonNotification();
+});
+logger.info(
+  { event: 'scheduler.afternoon.start', schedule: AFTERNOON_NOTIFICATION_SCHEDULE },
+  `Afternoon notification cron armed with "${AFTERNOON_NOTIFICATION_SCHEDULE}"`,
+);
+
+if (TELEGRAM_CLEANER_TOKEN) {
+  cleanerBot = createCleanerBot(TELEGRAM_CLEANER_TOKEN);
   cleanerBot
     .start({ drop_pending_updates: false, onStart: (info) => {
-      logger.info({ event: 'bot.start', username: info.username }, `Cleaner bot @${info.username} started`);
+      logger.info({ event: 'bot.cleaner.start', username: info.username }, `Cleaner bot @${info.username} started`);
     }})
     .catch((err) => {
       const msg = err instanceof Error ? err.message : String(err);
-      logger.error({ event: 'bot.start.error', err: msg }, 'Cleaner bot failed to start');
+      logger.error({ event: 'bot.cleaner.start.error', err: msg }, 'Cleaner bot failed to start');
     });
 } else {
-  logger.warn({ event: 'bot.skip' }, 'TELEGRAM_CLEANER_BOT_TOKEN non configurato, bot Telegram disabilitato');
+  logger.warn({ event: 'bot.cleaner.skip' }, 'TELEGRAM_CLEANER_BOT_TOKEN non configurato, cleaner bot disabilitato');
+}
+
+if (TELEGRAM_MAGAZZINO_TOKEN) {
+  magazzinoBot = createMagazzinoBot(TELEGRAM_MAGAZZINO_TOKEN);
+  magazzinoBot
+    .start({ drop_pending_updates: false, onStart: (info) => {
+      logger.info({ event: 'bot.magazzino.start', username: info.username }, `Magazzino bot @${info.username} started`);
+    }})
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error({ event: 'bot.magazzino.start.error', err: msg }, 'Magazzino bot failed to start');
+    });
+} else {
+  logger.warn({ event: 'bot.magazzino.skip' }, 'TELEGRAM_MAGAZZINO_BOT_TOKEN non configurato, magazzino bot disabilitato');
+}
+
+if (TELEGRAM_MANAGER_TOKEN) {
+  managerBot = createManagerBot(TELEGRAM_MANAGER_TOKEN);
+  setManagerBot(managerBot);
+  managerBot
+    .start({ drop_pending_updates: false, onStart: (info) => {
+      logger.info({ event: 'bot.manager.start', username: info.username }, `Manager bot @${info.username} started`);
+    }})
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error({ event: 'bot.manager.start.error', err: msg }, 'Manager bot failed to start');
+    });
+} else {
+  logger.warn({ event: 'bot.manager.skip' }, 'TELEGRAM_MANAGER_BOT_TOKEN non configurato, manager bot disabilitato');
 }
 
 if (process.env.SYNC_ON_STARTUP === 'true') {
@@ -380,14 +517,34 @@ async function shutdown(signal: string) {
   airtableTask.stop();
   icalTask.stop();
   morningTask.stop();
+  afternoonTask.stop();
 
   if (cleanerBot) {
     try {
       await cleanerBot.stop();
-      logger.info({ event: 'bot.stop' }, 'Cleaner bot stopped');
+      logger.info({ event: 'bot.cleaner.stop' }, 'Cleaner bot stopped');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      logger.warn({ event: 'bot.stop.error', err: msg }, 'Cleaner bot stop error');
+      logger.warn({ event: 'bot.cleaner.stop.error', err: msg }, 'Cleaner bot stop error');
+    }
+  }
+  if (magazzinoBot) {
+    try {
+      await magazzinoBot.stop();
+      logger.info({ event: 'bot.magazzino.stop' }, 'Magazzino bot stopped');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn({ event: 'bot.magazzino.stop.error', err: msg }, 'Magazzino bot stop error');
+    }
+  }
+  if (managerBot) {
+    try {
+      setManagerBot(null);
+      await managerBot.stop();
+      logger.info({ event: 'bot.manager.stop' }, 'Manager bot stopped');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn({ event: 'bot.manager.stop.error', err: msg }, 'Manager bot stop error');
     }
   }
 

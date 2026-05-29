@@ -447,6 +447,58 @@ async function syncApartments(zoneIds: Map<ZoneName, string>) {
   return { hosts: hostIdBySlug.size, apartments: aptUpserts, kitItems: kitUpserts, icalUrls: icalUpserts };
 }
 
+const INVENTARIO_LABEL_TO_LINEN: Record<string, LinenType> = {
+  "Lenzuolo matrimoniale": LinenType.LENZUOLO_MATRIMONIALE,
+  "Lenzuolo francese": LinenType.LENZUOLO_FRANCESE,
+  "Lenzuolo singolo": LinenType.LENZUOLO_SINGOLO,
+  Federa: LinenType.FEDERA,
+  "Copripiumino matrimoniale": LinenType.COPRIPIUMINO_MATRIMONIALE,
+  "Copripiumino singolo": LinenType.COPRIPIUMINO_SINGOLO,
+  "Asciugamano doccia": LinenType.ASCIUGAMANO_DOCCIA,
+  "Asciugamano viso": LinenType.ASCIUGAMANO_VISO,
+  "Asciugamano bidet": LinenType.ASCIUGAMANO_BIDET,
+  Scendibagno: LinenType.SCENDIBAGNO,
+  "Torcione cucina": LinenType.TORCIONE_CUCINA,
+  "Carta igienica": LinenType.CARTA_IGIENICA,
+};
+
+async function syncInventario() {
+  const inventarioTable = process.env.AIRTABLE_TABLE_INVENTARIO;
+  if (!inventarioTable) {
+    warn("AIRTABLE_TABLE_INVENTARIO non configurato — skip sync Inventario");
+    return;
+  }
+  console.log("Syncing Inventario...");
+  const records = await fetchAirtableRecords(inventarioTable);
+  console.log(`  fetched ${records.length} Inventario records`);
+
+  let upserts = 0;
+  for (const rec of records) {
+    const f = rec.fields;
+    const label = toStr(f["Nome"]);
+    if (!label) {
+      warn(`Inventario ${rec.id} senza Nome — skip`);
+      continue;
+    }
+    const linenType = INVENTARIO_LABEL_TO_LINEN[label];
+    if (!linenType) {
+      warn(`Inventario ${rec.id} Nome "${label}" non riconosciuto — skip`);
+      continue;
+    }
+    const total = toInt(f["Totale"]);
+    const minThreshold = toInt(f["Soglia minima"]);
+    await withRetry(`inventario:${linenType}`, () =>
+      prisma.warehouseStock.upsert({
+        where: { linenType },
+        create: { airtableId: rec.id, linenType, total, minThreshold },
+        update: { airtableId: rec.id, total, minThreshold },
+      }),
+    );
+    upserts++;
+  }
+  console.log(`  upserted ${upserts} WarehouseStock entries`);
+}
+
 export async function runSync(): Promise<SyncResult> {
   warnings = [];
   const start = Date.now();
@@ -458,6 +510,7 @@ export async function runSync(): Promise<SyncResult> {
   const zoneIds = await syncZones();
   await syncCleaners(zoneIds);
   await syncApartments(zoneIds);
+  await syncInventario();
 
   const counts: SyncCounts = {
     zones: await prisma.zone.count(),
