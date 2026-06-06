@@ -50,6 +50,7 @@ export const LINEN_AIRTABLE_COLUMN: Record<LinenKey, string> = {
   COPRIPIUMINO_SINGOLO: "Copripiumino Singolo",
   ASCIUGAMANO_DOCCIA: "Asciug. Doccia 100x150",
   ASCIUGAMANO_VISO: "Asciug. Viso 60x100",
+  ASCIUGAMANO_VISO_PICCOLO: "Asciug. Viso Piccolo",
   ASCIUGAMANO_BIDET: "Asciug. Bidet 40x60",
   SCENDIBAGNO: "Scendibagno 50x70",
   TORCIONE_CUCINA: "Torcioni Cucina",

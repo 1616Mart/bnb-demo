@@ -1,9 +1,12 @@
 import { Bot, type Context, GrammyError, HttpError, InlineKeyboard } from "grammy"
 
-import { AlertSeverity, AlertType, CleaningStatus, LinenType, type Cleaner } from "@bnb-ops/db"
+import { AlertSeverity, AlertType, CleaningStatus, LinenType, Prisma, type Cleaner } from "@bnb-ops/db"
 
 import { prisma } from "../airtable-sync.js"
 import { createAlert } from "../alerts/alert-service.js"
+import { DEMO_MODE } from "../config.js"
+
+const DEMO_BANNER_LINE = "🧪 *DEMO\\_MODE attivo \\- nessun dato salvato*"
 
 const LINEN_SHORT: Record<LinenType, string> = {
   LENZUOLO_MATRIMONIALE: "Lenz mat",
@@ -14,6 +17,7 @@ const LINEN_SHORT: Record<LinenType, string> = {
   COPRIPIUMINO_SINGOLO: "Cop sin",
   ASCIUGAMANO_DOCCIA: "Asc doccia",
   ASCIUGAMANO_VISO: "Asc viso",
+  ASCIUGAMANO_VISO_PICCOLO: "Asc viso p.",
   ASCIUGAMANO_BIDET: "Asc bidet",
   SCENDIBAGNO: "Scendib.",
   TORCIONE_CUCINA: "Torcione",
@@ -29,6 +33,7 @@ const LINEN_LABEL_FULL: Record<LinenType, string> = {
   COPRIPIUMINO_SINGOLO: "Copripiumino singolo",
   ASCIUGAMANO_DOCCIA: "Asciugamano doccia",
   ASCIUGAMANO_VISO: "Asciugamano viso",
+  ASCIUGAMANO_VISO_PICCOLO: "Asciugamano viso piccolo",
   ASCIUGAMANO_BIDET: "Asciugamano bidet",
   SCENDIBAGNO: "Scendibagno",
   TORCIONE_CUCINA: "Torcione cucina",
@@ -42,6 +47,16 @@ type LinenSessionItem = {
   qtyOut: number
 }
 
+type LinenSessionMode = "complete" | "edit"
+
+type LinenPhase = "clean" | "dirty"
+
+type OriginalMovement = {
+  linenType: LinenType
+  qtyIn: number
+  qtyOut: number
+}
+
 type LinenSession = {
   cleaningId: string
   apartmentId: string
@@ -51,9 +66,38 @@ type LinenSession = {
   items: LinenSessionItem[]
   messageId?: number
   chatId: string
+  mode: LinenSessionMode
+  originalMovements?: OriginalMovement[]
+  currentPhase: LinenPhase
 }
 
 const linenSessions = new Map<string, LinenSession>()
+
+type PendingReport = {
+  cleaningId: string
+  apartmentId: string
+  apartmentName: string
+  cleanerId: string
+  cleanerName: string
+}
+
+const awaitingReportFor = new Map<string, PendingReport>()
+
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000
+
+function within24h(completedAt: Date | null): boolean {
+  if (DEMO_MODE) return true
+  if (!completedAt) return false
+  return Date.now() - completedAt.getTime() < TWENTY_FOUR_HOURS_MS
+}
+
+function pluralizePulito(n: number): string {
+  return n === 1 ? "pulito" : "puliti"
+}
+
+function pluralizeSporco(n: number): string {
+  return n === 1 ? "sporco" : "sporchi"
+}
 
 const MAX_MESSAGE_CLEANINGS = 8
 
@@ -99,14 +143,20 @@ async function findCleanerByChat(chatId: string): Promise<Cleaner | null> {
 function cleaningKeyboard(
   cleaningId: string,
   status: CleaningStatus,
-): InlineKeyboard | undefined {
+  completedAt: Date | null,
+): InlineKeyboard {
+  const kb = new InlineKeyboard()
   if (status === CleaningStatus.SCHEDULED) {
-    return new InlineKeyboard().text("▶️ Inizia", `start:${cleaningId}`)
+    kb.text("▶️ Inizia", `start:${cleaningId}`).row()
+  } else if (status === CleaningStatus.IN_PROGRESS) {
+    kb.text("✅ Completa", `complete:${cleaningId}`).row()
+  } else if (status === CleaningStatus.COMPLETED) {
+    if (within24h(completedAt)) {
+      kb.text("✏️ Modifica biancheria", `cln:edit:${cleaningId}`).row()
+    }
   }
-  if (status === CleaningStatus.IN_PROGRESS) {
-    return new InlineKeyboard().text("✅ Completa", `complete:${cleaningId}`)
-  }
-  return undefined
+  kb.text("⚠️ Segnala problema", `cln:report:${cleaningId}`)
+  return kb
 }
 
 async function sendMainMenu(ctx: Context, cleaner: Cleaner) {
@@ -126,7 +176,7 @@ async function loadCleanings(
     where: {
       cleanerId,
       scheduledFor: { gte: fromDay, lt: toDay },
-      status: { in: ["SCHEDULED", "IN_PROGRESS"] },
+      status: { in: ["SCHEDULED", "IN_PROGRESS", "COMPLETED"] },
     },
     include: {
       apartment: { select: { name: true, address: true } },
@@ -153,7 +203,11 @@ async function sendCleaningCard(ctx: Context, cleaning: CleaningWithApt) {
     lines.push(`📝 ${escapeMd(cleaning.notes)}`)
   }
   await ctx.reply(lines.join("\n"), {
-    reply_markup: cleaningKeyboard(cleaning.id, cleaning.status),
+    reply_markup: cleaningKeyboard(
+      cleaning.id,
+      cleaning.status,
+      cleaning.completedAt,
+    ),
     parse_mode: "MarkdownV2",
   })
 }
@@ -179,13 +233,18 @@ export async function sendTodayCleaningsForCleaner(
 
   const chatId = cleaner.telegramChatId
   try {
-    await bot.api.sendMessage(
-      chatId,
-      `🌅 Buongiorno *${escapeMd(cleaner.name)}*\\!\nHai ${list.length} puliz${
-        list.length === 1 ? "ia" : "ie"
-      } in programma oggi:`,
-      { parse_mode: "MarkdownV2" },
-    )
+    const summaryLines = [
+      `🌅 Buongiorno *${escapeMd(cleaner.name)}*\\!`,
+      "",
+      `Hai ${list.length} puliz${list.length === 1 ? "ia" : "ie"} in programma oggi:`,
+      "",
+    ]
+    list.forEach((c, idx) => {
+      summaryLines.push(`${idx + 1}\\. ${escapeMd(c.apartment.address)}`)
+    })
+    await bot.api.sendMessage(chatId, summaryLines.join("\n"), {
+      parse_mode: "MarkdownV2",
+    })
     for (const cleaning of list.slice(0, MAX_MESSAGE_CLEANINGS)) {
       const lines = [
         `🏠 *${escapeMd(cleaning.apartment.name)}*`,
@@ -193,7 +252,11 @@ export async function sendTodayCleaningsForCleaner(
       ]
       if (cleaning.notes) lines.push(`📝 ${escapeMd(cleaning.notes)}`)
       await bot.api.sendMessage(chatId, lines.join("\n"), {
-        reply_markup: cleaningKeyboard(cleaning.id, cleaning.status),
+        reply_markup: cleaningKeyboard(
+          cleaning.id,
+          cleaning.status,
+          cleaning.completedAt,
+        ),
         parse_mode: "MarkdownV2",
       })
     }
@@ -244,6 +307,48 @@ export function createCleanerBot(token: string): Bot {
   bot.on("message:text", async (ctx) => {
     const chatId = ctx.chat.id.toString()
     const text = ctx.message.text.trim()
+
+    // Intercetta segnalazione problema in corso (prima di tutto il resto)
+    const pendingReport = awaitingReportFor.get(chatId)
+    if (pendingReport) {
+      awaitingReportFor.delete(chatId)
+      if (!DEMO_MODE) {
+        try {
+          await createAlert({
+            type: AlertType.MAINTENANCE_REPORT,
+            severity: AlertSeverity.WARNING,
+            title: `Problema ${pendingReport.apartmentName}`,
+            message: `${pendingReport.cleanerName}: ${text}`,
+            contextJson: {
+              cleaningId: pendingReport.cleaningId,
+              apartmentId: pendingReport.apartmentId,
+              cleanerId: pendingReport.cleanerId,
+              cleanerName: pendingReport.cleanerName,
+              reportText: text,
+            },
+          })
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          console.error("[cleaner-bot] maintenance report alert failed:", msg)
+          await ctx.reply(
+            "⚠️ Errore nell'invio della segnalazione. Riprova fra poco.",
+          )
+          return
+        }
+      }
+      if (DEMO_MODE) {
+        await ctx.reply(
+          `${DEMO_BANNER_LINE}\n\n✅ Segnalazione registrata \\(non inviata\\)\\.`,
+          { parse_mode: "MarkdownV2", reply_markup: MAIN_MENU },
+        )
+      } else {
+        await ctx.reply(
+          "✅ Segnalazione inviata ai responsabili. Grazie!",
+          { reply_markup: MAIN_MENU },
+        )
+      }
+      return
+    }
 
     const existing = await findCleanerByChat(chatId)
     if (existing) {
@@ -356,16 +461,18 @@ export function createCleanerBot(token: string): Bot {
       await ctx.answerCallbackQuery({ text: "Già iniziata" })
       return
     }
-    await prisma.cleaning.update({
-      where: { id: cleaningId },
-      data: { status: CleaningStatus.IN_PROGRESS, startedAt: new Date() },
-    })
+    if (!DEMO_MODE) {
+      await prisma.cleaning.update({
+        where: { id: cleaningId },
+        data: { status: CleaningStatus.IN_PROGRESS, startedAt: new Date() },
+      })
+    }
     await ctx.answerCallbackQuery({ text: "Iniziata" })
     await ctx.reply("▶️ Pulizia iniziata. Buon lavoro!", {
-      reply_markup: new InlineKeyboard().text(
-        "✅ Completa",
-        `complete:${cleaningId}`,
-      ),
+      reply_markup: new InlineKeyboard()
+        .text("✅ Completa", `complete:${cleaningId}`)
+        .row()
+        .text("⚠️ Segnala problema", `cln:report:${cleaningId}`),
     })
   })
 
@@ -402,10 +509,12 @@ export function createCleanerBot(token: string): Bot {
     const kitItems = cleaning.apartment.kit.filter((k) => k.quantity > 0)
     if (kitItems.length === 0) {
       // niente kit configurato: completa subito + photo prompt
-      await prisma.cleaning.update({
-        where: { id: cleaningId },
-        data: { status: CleaningStatus.COMPLETED, completedAt: new Date() },
-      })
+      if (!DEMO_MODE) {
+        await prisma.cleaning.update({
+          where: { id: cleaningId },
+          data: { status: CleaningStatus.COMPLETED, completedAt: new Date() },
+        })
+      }
       awaitingPhotoFor.set(chatId, cleaningId)
       await ctx.answerCallbackQuery({ text: "Completata" })
       await ctx.reply("✅ Completata! Vuoi caricare una foto?", {
@@ -435,13 +544,15 @@ export function createCleanerBot(token: string): Bot {
       cleanerName: cleaner.name,
       items,
       chatId,
+      mode: "complete",
+      currentPhase: "clean",
     }
     linenSessions.set(chatId, session)
 
     await ctx.answerCallbackQuery()
-    const sent = await ctx.reply(buildLinenMessage(session), {
+    const sent = await ctx.reply(buildLinenMessage(session, "clean"), {
       parse_mode: "MarkdownV2",
-      reply_markup: buildLinenKeyboard(session),
+      reply_markup: buildLinenKeyboard(session, "clean"),
     })
     session.messageId = sent.message_id
   })
@@ -471,10 +582,13 @@ export function createCleanerBot(token: string): Bot {
     item[key] = next
     await ctx.answerCallbackQuery()
     try {
-      await ctx.editMessageText(buildLinenMessage(session), {
-        parse_mode: "MarkdownV2",
-        reply_markup: buildLinenKeyboard(session),
-      })
+      await ctx.editMessageText(
+        buildLinenMessage(session, session.currentPhase),
+        {
+          parse_mode: "MarkdownV2",
+          reply_markup: buildLinenKeyboard(session, session.currentPhase),
+        },
+      )
     } catch {
       // ignore: race su click veloci
     }
@@ -482,6 +596,35 @@ export function createCleanerBot(token: string): Bot {
 
   bot.callbackQuery("ln:noop", async (ctx) => {
     await ctx.answerCallbackQuery()
+  })
+
+  // === Linen phase switch (puliti <-> sporchi) ===
+  bot.callbackQuery(/^ln:phase:(c|d):(.+)$/, async (ctx) => {
+    const phaseFlag = ctx.match[1] as "c" | "d"
+    const cleaningId = ctx.match[2]
+    const chatId = ctx.chat?.id.toString()
+    if (!chatId) {
+      await ctx.answerCallbackQuery()
+      return
+    }
+    const session = linenSessions.get(chatId)
+    if (!session || session.cleaningId !== cleaningId) {
+      await ctx.answerCallbackQuery({ text: "Sessione scaduta" })
+      return
+    }
+    session.currentPhase = phaseFlag === "c" ? "clean" : "dirty"
+    await ctx.answerCallbackQuery()
+    try {
+      await ctx.editMessageText(
+        buildLinenMessage(session, session.currentPhase),
+        {
+          parse_mode: "MarkdownV2",
+          reply_markup: buildLinenKeyboard(session, session.currentPhase),
+        },
+      )
+    } catch {
+      // ignore: race
+    }
   })
 
   // === Linen save ===
@@ -502,95 +645,140 @@ export function createCleanerBot(token: string): Bot {
     const totalIn = movements.reduce((acc, m) => acc + m.qtyIn, 0)
     const totalOut = movements.reduce((acc, m) => acc + m.qtyOut, 0)
 
-    try {
-      await prisma.$transaction([
-        ...movements.map((m) =>
-          prisma.linenMovement.create({
-            data: {
-              cleaningId: session.cleaningId,
-              linenType: m.linenType,
-              qtyIn: m.qtyIn,
-              qtyOut: m.qtyOut,
-            },
-          }),
-        ),
-        ...movements.map((m) =>
-          prisma.linenStock.upsert({
-            where: {
-              apartmentId_linenType: {
+    const isEdit = session.mode === "edit"
+
+    if (!DEMO_MODE) {
+      try {
+        const ops: Prisma.PrismaPromise<unknown>[] = []
+
+        if (isEdit && session.originalMovements) {
+          // Revert stock effect of old movements, then delete them.
+          for (const om of session.originalMovements) {
+            const delta = om.qtyIn - om.qtyOut
+            if (delta !== 0) {
+              ops.push(
+                prisma.linenStock.upsert({
+                  where: {
+                    apartmentId_linenType: {
+                      apartmentId: session.apartmentId,
+                      linenType: om.linenType,
+                    },
+                  },
+                  create: {
+                    apartmentId: session.apartmentId,
+                    linenType: om.linenType,
+                    quantity: -delta,
+                  },
+                  update: {
+                    quantity: { decrement: delta },
+                  },
+                }),
+              )
+            }
+          }
+          ops.push(
+            prisma.linenMovement.deleteMany({
+              where: { cleaningId: session.cleaningId },
+            }),
+          )
+        }
+
+        for (const m of movements) {
+          ops.push(
+            prisma.linenMovement.create({
+              data: {
+                cleaningId: session.cleaningId,
+                linenType: m.linenType,
+                qtyIn: m.qtyIn,
+                qtyOut: m.qtyOut,
+              },
+            }),
+          )
+        }
+        for (const m of movements) {
+          ops.push(
+            prisma.linenStock.upsert({
+              where: {
+                apartmentId_linenType: {
+                  apartmentId: session.apartmentId,
+                  linenType: m.linenType,
+                },
+              },
+              create: {
                 apartmentId: session.apartmentId,
                 linenType: m.linenType,
+                quantity: m.qtyIn - m.qtyOut,
               },
-            },
-            create: {
-              apartmentId: session.apartmentId,
-              linenType: m.linenType,
-              quantity: m.qtyIn - m.qtyOut,
-            },
-            update: {
-              quantity: { increment: m.qtyIn - m.qtyOut },
-            },
-          }),
-        ),
-        prisma.cleaning.update({
-          where: { id: session.cleaningId },
-          data: { status: CleaningStatus.COMPLETED, completedAt: new Date() },
-        }),
-      ])
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      console.error("[cleaner-bot] linen save failed:", msg)
-      await ctx.answerCallbackQuery({ text: "Errore salvataggio" })
-      await ctx.reply("⚠️ Errore durante il salvataggio. Riprova.")
-      return
+              update: {
+                quantity: { increment: m.qtyIn - m.qtyOut },
+              },
+            }),
+          )
+        }
+
+        if (!isEdit) {
+          ops.push(
+            prisma.cleaning.update({
+              where: { id: session.cleaningId },
+              data: { status: CleaningStatus.COMPLETED, completedAt: new Date() },
+            }),
+          )
+        }
+
+        await prisma.$transaction(ops)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        console.error("[cleaner-bot] linen save failed:", msg)
+        await ctx.answerCallbackQuery({ text: "Errore salvataggio" })
+        await ctx.reply("⚠️ Errore durante il salvataggio. Riprova.")
+        return
+      }
     }
 
     linenSessions.delete(chatId)
-    awaitingPhotoFor.set(chatId, session.cleaningId)
-    await ctx.answerCallbackQuery({ text: "Salvato" })
+    await ctx.answerCallbackQuery({ text: DEMO_MODE ? "Demo" : "Salvato" })
     try {
       await ctx.editMessageReplyMarkup(undefined)
     } catch {
       // ignore
     }
-    await ctx.reply(
-      `✅ Pulizia completata!\nBiancheria registrata: ${totalIn} puliti, ${totalOut} sporchi.\n\nVuoi caricare una foto?`,
-      {
-        reply_markup: new InlineKeyboard()
-          .text("📷 Carica foto", `photo:${session.cleaningId}`)
-          .text("✅ Ho finito", `done:${session.cleaningId}`),
-      },
-    )
 
-    // Anomaly check (fuori transazione)
-    const anomalies = session.items
-      .filter((i) => i.qtyOut < i.standard)
-      .map((i) => ({
-        linenType: i.linenType,
-        expected: i.standard,
-        actual: i.qtyOut,
-      }))
-    if (anomalies.length > 0) {
-      const lines = anomalies.map(
-        (a) =>
-          `- ${LINEN_LABEL_FULL[a.linenType]}: ${a.actual}/${a.expected}`,
-      )
-      await createAlert({
-        type: AlertType.LINEN_ANOMALY,
-        severity: AlertSeverity.WARNING,
-        title: `Biancheria mancante in ${session.apartmentName}`,
-        message: `Cleaner ${session.cleanerName} ha registrato meno sporchi del previsto:\n${lines.join("\n")}`,
-        contextJson: {
-          cleaningId: session.cleaningId,
-          apartmentId: session.apartmentId,
-          cleanerId: session.cleanerId,
-          anomalies,
-        },
-        dedupKey: `cleaning:${session.cleaningId}`,
-      }).catch((err) => {
-        const msg = err instanceof Error ? err.message : String(err)
-        console.warn(`[cleaner-bot] alert creation failed: ${msg}`)
-      })
+    await ctx.reply(buildLinenRecap(session, totalIn, totalOut, DEMO_MODE), {
+      parse_mode: "MarkdownV2",
+      reply_markup: buildPostSaveKeyboard(session.cleaningId),
+    })
+
+    // Anomaly check (skip in DEMO_MODE — no DB write)
+    if (!DEMO_MODE) {
+      const anomalies = session.items
+        .filter((i) => i.qtyOut < i.standard)
+        .map((i) => ({
+          linenType: i.linenType,
+          expected: i.standard,
+          actual: i.qtyOut,
+        }))
+      if (anomalies.length > 0) {
+        const lines = anomalies.map(
+          (a) =>
+            `- ${LINEN_LABEL_FULL[a.linenType]}: ${a.actual}/${a.expected}`,
+        )
+        await createAlert({
+          type: AlertType.LINEN_ANOMALY,
+          severity: AlertSeverity.WARNING,
+          title: `Biancheria mancante in ${session.apartmentName}`,
+          message: `Cleaner ${session.cleanerName} ha registrato meno sporchi del previsto:\n${lines.join("\n")}`,
+          contextJson: {
+            cleaningId: session.cleaningId,
+            apartmentId: session.apartmentId,
+            cleanerId: session.cleanerId,
+            anomalies,
+          },
+          dedupKey: `cleaning:${session.cleaningId}`,
+        }).catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err)
+          console.warn(`[cleaner-bot] alert creation failed: ${msg}`)
+        })
+      }
     }
   })
 
@@ -607,6 +795,147 @@ export function createCleanerBot(token: string): Bot {
     await ctx.reply(
       "Tracker biancheria annullato. La pulizia resta in corso.",
       { reply_markup: MAIN_MENU },
+    )
+  })
+
+  // === Edit linen (entro mezzanotte Rome) ===
+  bot.callbackQuery(/^cln:edit:(.+)$/, async (ctx) => {
+    const cleaningId = ctx.match[1]
+    const chatId = ctx.chat?.id.toString()
+    if (!chatId) {
+      await ctx.answerCallbackQuery()
+      return
+    }
+    const cleaner = await findCleanerByChat(chatId)
+    if (!cleaner) {
+      await ctx.answerCallbackQuery({ text: "Non sei connesso" })
+      return
+    }
+    const cleaning = await prisma.cleaning.findUnique({
+      where: { id: cleaningId },
+      include: {
+        apartment: {
+          select: { id: true, name: true, kit: true },
+        },
+        movements: true,
+      },
+    })
+    if (!cleaning || cleaning.cleanerId !== cleaner.id) {
+      await ctx.answerCallbackQuery({ text: "Pulizia non trovata" })
+      return
+    }
+    if (!DEMO_MODE && cleaning.status !== CleaningStatus.COMPLETED) {
+      await ctx.answerCallbackQuery({ text: "Pulizia non completata" })
+      return
+    }
+    if (!within24h(cleaning.completedAt)) {
+      await ctx.answerCallbackQuery({ text: "Modifica scaduta" })
+      await ctx.reply(
+        "⏰ Sono passate più di 24 ore. Contatta il manager per correzioni.",
+      )
+      return
+    }
+
+    const movementsByType = new Map<LinenType, OriginalMovement>()
+    for (const m of cleaning.movements) {
+      movementsByType.set(m.linenType, {
+        linenType: m.linenType,
+        qtyIn: m.qtyIn,
+        qtyOut: m.qtyOut,
+      })
+    }
+
+    const kitByType = new Map<LinenType, number>()
+    for (const k of cleaning.apartment.kit) {
+      kitByType.set(k.linenType, k.quantity)
+    }
+
+    const allTypes = new Set<LinenType>([
+      ...kitByType.keys(),
+      ...movementsByType.keys(),
+    ])
+
+    const items: LinenSessionItem[] = Array.from(allTypes)
+      .map((t) => {
+        const mv = movementsByType.get(t)
+        return {
+          linenType: t,
+          standard: kitByType.get(t) ?? 0,
+          qtyIn: mv?.qtyIn ?? 0,
+          qtyOut: mv?.qtyOut ?? 0,
+        }
+      })
+      .filter((i) => i.standard > 0 || i.qtyIn > 0 || i.qtyOut > 0)
+      .sort((a, b) =>
+        LINEN_SHORT[a.linenType].localeCompare(LINEN_SHORT[b.linenType]),
+      )
+
+    if (items.length === 0) {
+      await ctx.answerCallbackQuery({ text: "Niente da modificare" })
+      return
+    }
+
+    const session: LinenSession = {
+      cleaningId,
+      apartmentId: cleaning.apartment.id,
+      apartmentName: cleaning.apartment.name,
+      cleanerId: cleaner.id,
+      cleanerName: cleaner.name,
+      items,
+      chatId,
+      mode: "edit",
+      originalMovements: Array.from(movementsByType.values()),
+      currentPhase: "clean",
+    }
+    linenSessions.set(chatId, session)
+
+    await ctx.answerCallbackQuery()
+    if (DEMO_MODE) {
+      await ctx.reply(
+        "🧪 DEMO_MODE: valori non precaricati. Inserisci di nuovo i numeri.",
+      )
+    }
+    const sent = await ctx.reply(buildLinenMessage(session, "clean"), {
+      parse_mode: "MarkdownV2",
+      reply_markup: buildLinenKeyboard(session, "clean"),
+    })
+    session.messageId = sent.message_id
+  })
+
+  // === Segnala problema ===
+  bot.callbackQuery(/^cln:report:(.+)$/, async (ctx) => {
+    const cleaningId = ctx.match[1]
+    const chatId = ctx.chat?.id.toString()
+    if (!chatId) {
+      await ctx.answerCallbackQuery()
+      return
+    }
+    const cleaner = await findCleanerByChat(chatId)
+    if (!cleaner) {
+      await ctx.answerCallbackQuery({ text: "Non sei connesso" })
+      return
+    }
+    const cleaning = await prisma.cleaning.findUnique({
+      where: { id: cleaningId },
+      include: {
+        apartment: { select: { id: true, name: true } },
+      },
+    })
+    if (!cleaning || cleaning.cleanerId !== cleaner.id) {
+      await ctx.answerCallbackQuery({ text: "Pulizia non trovata" })
+      return
+    }
+    awaitingReportFor.set(chatId, {
+      cleaningId,
+      apartmentId: cleaning.apartment.id,
+      apartmentName: cleaning.apartment.name,
+      cleanerId: cleaner.id,
+      cleanerName: cleaner.name,
+    })
+    await ctx.answerCallbackQuery()
+    await ctx.reply(
+      `⚠️ Segnala problema per *${escapeMd(cleaning.apartment.name)}*\\.\n\nDescrivi il problema in un messaggio \\(es\\. lampadina rotta, perdita rubinetto, sporco non rimovibile\\)\\.`,
+      { parse_mode: "MarkdownV2" },
     )
   })
 
@@ -670,10 +999,12 @@ export function createCleanerBot(token: string): Bot {
       await ctx.reply("Hai già caricato 2 foto per questa pulizia.")
       return
     }
-    await prisma.cleaning.update({
-      where: { id: cleaningId },
-      data: update,
-    })
+    if (!DEMO_MODE) {
+      await prisma.cleaning.update({
+        where: { id: cleaningId },
+        data: update,
+      })
+    }
     await ctx.reply("📷 Foto ricevuta, grazie!", {
       reply_markup: new InlineKeyboard()
         .text("📷 Altra foto", `photo:${cleaningId}`)
@@ -684,36 +1015,100 @@ export function createCleanerBot(token: string): Bot {
   return bot
 }
 
-function buildLinenMessage(session: LinenSession): string {
+function buildLinenRecap(
+  session: LinenSession,
+  totalIn: number,
+  totalOut: number,
+  demo: boolean,
+): string {
+  const items = session.items.filter((it) => it.qtyIn > 0 || it.qtyOut > 0)
+  const lines: string[] = []
+  if (demo) {
+    lines.push(DEMO_BANNER_LINE, "")
+  }
+  lines.push(`✅ *Pulizia salvata — ${escapeMd(session.apartmentName)}*`, "")
+  if (items.length > 0) {
+    const maxLabel = Math.max(
+      ...items.map((it) => LINEN_SHORT[it.linenType].length),
+    )
+    lines.push("```")
+    for (const it of items) {
+      const label = LINEN_SHORT[it.linenType].padEnd(maxLabel)
+      lines.push(
+        `${label}  +${it.qtyIn} ${pluralizePulito(it.qtyIn)} / -${it.qtyOut} ${pluralizeSporco(it.qtyOut)}`,
+      )
+    }
+    lines.push("```")
+  } else {
+    lines.push("_Nessun movimento registrato\\._")
+  }
+  lines.push("")
+  lines.push(
+    `*Totale:* ${totalIn} puliti messi, ${totalOut} sporchi presi`,
+  )
+  return lines.join("\n")
+}
+
+function buildPostSaveKeyboard(cleaningId: string): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("✏️ Modifica biancheria", `cln:edit:${cleaningId}`)
+    .row()
+    .text("⚠️ Segnala problema", `cln:report:${cleaningId}`)
+}
+
+function buildLinenMessage(session: LinenSession, phase: LinenPhase): string {
+  const aptName = escapeMd(session.apartmentName)
+  if (phase === "clean") {
+    const lines = [
+      `🧺 *Quanti PULITI hai messo\\? — ${aptName}*`,
+      "",
+    ]
+    for (const it of session.items) {
+      lines.push(
+        `${escapeMd(LINEN_LABEL_FULL[it.linenType])} \\(std ${it.standard}\\): ${it.qtyIn}`,
+      )
+    }
+    return lines.join("\n")
+  }
   const lines = [
-    `📝 *Registra biancheria — ${escapeMd(session.apartmentName)}*`,
-    "",
-    "Usa i bottoni per registrare puliti consegnati e sporchi raccolti\\.",
+    `🧹 *Quanti SPORCHI hai PRESO\\? — ${aptName}*`,
     "",
   ]
   for (const it of session.items) {
     lines.push(
-      `*${escapeMd(LINEN_LABEL_FULL[it.linenType])}* \\(std ${it.standard}\\)`,
+      `${escapeMd(LINEN_LABEL_FULL[it.linenType])}: ${it.qtyOut}`,
     )
-    lines.push(`  puliti: ${it.qtyIn} · sporchi: ${it.qtyOut}`)
   }
   return lines.join("\n")
 }
 
-function buildLinenKeyboard(session: LinenSession): InlineKeyboard {
+function buildLinenKeyboard(
+  session: LinenSession,
+  phase: LinenPhase,
+): InlineKeyboard {
   const kb = new InlineKeyboard()
+  if (phase === "clean") {
+    for (const it of session.items) {
+      const shortLabel = LINEN_SHORT[it.linenType]
+      kb
+        .text(`${shortLabel} P:${it.qtyIn}`, "ln:noop")
+        .text("−", `ln:in:dec:${it.linenType}`)
+        .text("+", `ln:in:inc:${it.linenType}`)
+        .row()
+    }
+    kb.text("➡️ Avanti agli sporchi", `ln:phase:d:${session.cleaningId}`).row()
+    kb.text("❌ Annulla", `ln:cancel:${session.cleaningId}`)
+    return kb
+  }
   for (const it of session.items) {
     const shortLabel = LINEN_SHORT[it.linenType]
     kb
-      .text(`${shortLabel} P:${it.qtyIn}`, "ln:noop")
-      .text("−", `ln:in:dec:${it.linenType}`)
-      .text("+", `ln:in:inc:${it.linenType}`)
-      .row()
       .text(`${shortLabel} S:${it.qtyOut}`, "ln:noop")
       .text("−", `ln:out:dec:${it.linenType}`)
       .text("+", `ln:out:inc:${it.linenType}`)
       .row()
   }
+  kb.text("⬅️ Torna ai puliti", `ln:phase:c:${session.cleaningId}`).row()
   kb.text("✅ Salva e completa", `ln:save:${session.cleaningId}`).row()
   kb.text("❌ Annulla", `ln:cancel:${session.cleaningId}`)
   return kb

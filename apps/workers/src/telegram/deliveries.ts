@@ -16,6 +16,7 @@ const LINEN_LABELS: Record<LinenType, string> = {
   COPRIPIUMINO_SINGOLO: "Copripiumino singolo",
   ASCIUGAMANO_DOCCIA: "Asciug. doccia",
   ASCIUGAMANO_VISO: "Asciug. viso",
+  ASCIUGAMANO_VISO_PICCOLO: "Asciug. viso p.",
   ASCIUGAMANO_BIDET: "Asciug. bidet",
   SCENDIBAGNO: "Scendibagno",
   TORCIONE_CUCINA: "Torcione cucina",
