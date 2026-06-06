@@ -1,8 +1,14 @@
 import Airtable from 'airtable';
-import { PrismaClient, IcalSource, LinenType, Prisma } from '@bnb-ops/db';
+import { PrismaClient, IcalSource, LinenType, Prisma, GeocodeStatus } from '@bnb-ops/db';
 import { config as loadEnv } from 'dotenv';
+import pino from 'pino';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+
+import { generateUniqueCleanerPin } from './lib/cleaner-pin.js';
+import { geocodeAddress, zoneNameToBBoxKey } from './lib/geocoding.js';
+
+const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 loadEnv({ path: resolve(__dirname, '../.env') });
@@ -49,11 +55,16 @@ class Semaphore {
 
 const dbSem = new Semaphore(DB_CONCURRENCY);
 
-const ZONES = [
-  'Milano', 'Basilio', 'Paderno', 'Bovisio', 'Rozzano',
-  'Baggio', 'Saronno', 'Corsico', 'Pero', 'Monza',
-] as const;
-type ZoneName = (typeof ZONES)[number];
+import {
+  CANONICAL_ZONES,
+  CLEANER_ZONE_COLUMNS,
+  canonicalizeZone,
+  type CanonicalZone,
+} from './sync/zone-mapping.js';
+
+let unknownZoneCount = 0;
+let aptWithZoneCount = 0;
+let aptWithoutZoneCount = 0;
 
 const KIT_COLUMNS: Array<{ airtable: string; linenType: LinenType }> = [
   { airtable: 'Lenz. Singolo 160x300', linenType: LinenType.LENZUOLO_SINGOLO },
@@ -65,6 +76,7 @@ const KIT_COLUMNS: Array<{ airtable: string; linenType: LinenType }> = [
   { airtable: 'Torcioni Cucina', linenType: LinenType.TORCIONE_CUCINA },
   { airtable: 'Asciug. Doccia 100x150', linenType: LinenType.ASCIUGAMANO_DOCCIA },
   { airtable: 'Asciug. Viso 60x100', linenType: LinenType.ASCIUGAMANO_VISO },
+  { airtable: 'Asciug. Viso Piccolo', linenType: LinenType.ASCIUGAMANO_VISO_PICCOLO },
   { airtable: 'Asciug. Bidet 40x60', linenType: LinenType.ASCIUGAMANO_BIDET },
   { airtable: 'Scendibagno 50x70', linenType: LinenType.SCENDIBAGNO },
   { airtable: 'Carta Igienica', linenType: LinenType.CARTA_IGIENICA },
@@ -177,18 +189,18 @@ async function processInChunks<T, R>(items: T[], size: number, fn: (item: T, ind
   return results;
 }
 
-async function syncZones(): Promise<Map<ZoneName, string>> {
-  console.log('Loading zones...');
+async function syncZones(): Promise<Map<CanonicalZone, string>> {
+  console.log('Loading canonical zones...');
   const upserted = await Promise.all(
-    ZONES.map((name) =>
+    CANONICAL_ZONES.map((name) =>
       withRetry(`zone:${name}`, () =>
         prisma.zone.upsert({ where: { name }, create: { name }, update: {} }),
       ),
     ),
   );
-  const result = new Map<ZoneName, string>();
-  upserted.forEach((z, i) => result.set(ZONES[i], z.id));
-  console.log(`  ${result.size} zones ready`);
+  const result = new Map<CanonicalZone, string>();
+  upserted.forEach((z, i) => result.set(CANONICAL_ZONES[i], z.id));
+  console.log(`  ${result.size} canonical zones ready (${CANONICAL_ZONES.join(', ')})`);
   return result;
 }
 
@@ -203,7 +215,7 @@ async function fetchAirtableRecords(tableId: string): Promise<Airtable.Record<Ai
   return records;
 }
 
-async function syncCleaners(zoneIds: Map<ZoneName, string>) {
+async function syncCleaners(zoneIds: Map<CanonicalZone, string>) {
   console.log('Syncing cleaners...');
   const records = await fetchAirtableRecords(AIRTABLE_TABLE_CLEANERS!);
   console.log(`  fetched ${records.length} cleaner records from Airtable`);
@@ -220,18 +232,51 @@ async function syncCleaners(zoneIds: Map<ZoneName, string>) {
     const phone = toStr(f['Cellulare']);
     const cleanerGroup = toStr(f['Gruppo']);
 
+    // Verifica se il cleaner esiste già: solo per i nuovi generiamo un PIN.
+    // Per gli esistenti il sync NON deve mai toccare il PIN.
+    const existing = await withRetry(`cleaner:find:${name}`, () =>
+      prisma.cleaner.findUnique({
+        where: { airtableId: rec.id },
+        select: { id: true, pin: true },
+      }),
+    );
+
+    let pinForCreate: string | null = null;
+    if (!existing) {
+      pinForCreate = await generateUniqueCleanerPin();
+      logger.info({ event: 'cleaner.pin.generated', name, pin: pinForCreate });
+    }
+
     const cleaner = await withRetry(`cleaner:${name}`, () =>
       prisma.cleaner.upsert({
         where: { airtableId: rec.id },
-        create: { airtableId: rec.id, name, phone, cleanerGroup, active: true },
+        create: {
+          airtableId: rec.id,
+          name,
+          phone,
+          cleanerGroup,
+          active: true,
+          pin: pinForCreate,
+        },
         update: { name, phone, cleanerGroup, active: true },
       }),
     );
 
+    // Per coerenza: cancella tutti i CleanerZone esistenti per questo cleaner,
+    // poi ricrea solo quelli effettivamente checkati. Più semplice e robusto
+    // di "upsert + cleanup del notIn".
+    await withRetry(`cleanerZone:reset:${name}`, () =>
+      prisma.cleanerZone.deleteMany({ where: { cleanerId: cleaner.id } }),
+    );
+
     const checkedZoneIds: string[] = [];
-    for (const zoneName of ZONES) {
-      if (f[zoneName] === true) {
-        const zoneId = zoneIds.get(zoneName)!;
+    for (const col of CLEANER_ZONE_COLUMNS) {
+      if (f[col.airtableCol] === true) {
+        const zoneId = zoneIds.get(col.canonical);
+        if (!zoneId) {
+          warn(`cleaner ${name}: zona canonica "${col.canonical}" non in DB`);
+          continue;
+        }
         checkedZoneIds.push(zoneId);
       }
     }
@@ -239,22 +284,11 @@ async function syncCleaners(zoneIds: Map<ZoneName, string>) {
     await Promise.all(
       checkedZoneIds.map((zoneId) =>
         withRetry(`cleanerZone:${name}:${zoneId}`, () =>
-          prisma.cleanerZone.upsert({
-            where: { cleanerId_zoneId: { cleanerId: cleaner.id, zoneId } },
-            create: { cleanerId: cleaner.id, zoneId },
-            update: {},
+          prisma.cleanerZone.create({
+            data: { cleanerId: cleaner.id, zoneId },
           }),
         ),
       ),
-    );
-
-    await withRetry(`cleanerZone:cleanup:${name}`, () =>
-      prisma.cleanerZone.deleteMany({
-        where: {
-          cleanerId: cleaner.id,
-          ...(checkedZoneIds.length > 0 ? { zoneId: { notIn: checkedZoneIds } } : {}),
-        },
-      }),
     );
 
     zoneLinks += checkedZoneIds.length;
@@ -301,7 +335,7 @@ async function upsertHosts(records: Airtable.Record<Airtable.FieldSet>[]): Promi
   return hostIdBySlug;
 }
 
-async function syncApartments(zoneIds: Map<ZoneName, string>) {
+async function syncApartments(zoneIds: Map<CanonicalZone, string>) {
   console.log('Syncing apartments + hosts...');
   const records = await fetchAirtableRecords(AIRTABLE_TABLE_APARTMENTS!);
   console.log(`  fetched ${records.length} apartment records from Airtable`);
@@ -343,16 +377,33 @@ async function syncApartments(zoneIds: Map<ZoneName, string>) {
 
     const bnbCode = toStr(f['BnB']);
     const cleanerNotes = toStr(f['Note']);
-    const zonaName = toStr(f['Zona']) as ZoneName | null;
+    const rawZona = toStr(f['Zona']);
+    const canonical = canonicalizeZone(rawZona);
     let zoneId: string | null = null;
-    if (zonaName) {
-      const zid = zoneIds.get(zonaName);
+    if (rawZona && !canonical) {
+      warn(`apt "${indirizzo}" (${rec.id}): zona "${rawZona}" non riconosciuta, lasciata senza zona`);
+      unknownZoneCount++;
+      aptWithoutZoneCount++;
+    } else if (canonical) {
+      const zid = zoneIds.get(canonical);
       if (!zid) {
-        warn(`apartment "${indirizzo}" has unknown Zona "${zonaName}" — left unassigned`);
+        warn(`apt "${indirizzo}": zona canonica "${canonical}" non in DB`);
+        aptWithoutZoneCount++;
       } else {
         zoneId = zid;
+        aptWithZoneCount++;
       }
+    } else {
+      aptWithoutZoneCount++;
     }
+
+    const existing = await withRetry(`apt:find:${indirizzo}`, () =>
+      prisma.apartment.findUnique({
+        where: { airtableId: rec.id },
+        select: { name: true, latitude: true },
+      }),
+    );
+    const needsGeocodeReset = !!existing && existing.latitude !== null && existing.name !== indirizzo;
 
     const apt = await withRetry(`apt:${indirizzo}`, () =>
       prisma.apartment.upsert({
@@ -377,10 +428,92 @@ async function syncApartments(zoneIds: Map<ZoneName, string>) {
           hostId,
           cleanerNotes,
           active: true,
+          ...(needsGeocodeReset
+            ? {
+                latitude: null,
+                longitude: null,
+                geocodeStatus: GeocodeStatus.PENDING,
+              }
+            : {}),
         },
       }),
     );
     aptUpserts++;
+
+    // Auto-geocoding: se l'apt è PENDING e senza coordinate, lancia un
+    // geocoding non bloccante. La serializzazione 1.1s è interna al
+    // modulo lib/geocoding.ts, quindi più chiamate parallele si
+    // accodano automaticamente.
+    const fresh = await withRetry(`apt:postsync:${indirizzo}`, () =>
+      prisma.apartment.findUnique({
+        where: { id: apt.id },
+        select: {
+          id: true,
+          name: true,
+          latitude: true,
+          longitude: true,
+          geocodeStatus: true,
+        },
+      }),
+    );
+    if (
+      fresh &&
+      fresh.latitude === null &&
+      fresh.longitude === null &&
+      fresh.geocodeStatus === GeocodeStatus.PENDING
+    ) {
+      const cityForGeocode = zoneNameToBBoxKey(canonical);
+      void geocodeAddress({ address: fresh.name, city: cityForGeocode })
+        .then(async (result) => {
+          if (result.status === 'OK') {
+            await prisma.apartment.update({
+              where: { id: fresh.id },
+              data: {
+                latitude: result.latitude,
+                longitude: result.longitude,
+                geocodeStatus: GeocodeStatus.OK,
+              },
+            });
+            logger.info({
+              event: 'sync.geocode.ok',
+              apt: fresh.name,
+              lat: result.latitude,
+              lon: result.longitude,
+            });
+          } else if (result.status === 'NEEDS_REVIEW') {
+            await prisma.apartment.update({
+              where: { id: fresh.id },
+              data: {
+                latitude: result.latitude,
+                longitude: result.longitude,
+                geocodeStatus: GeocodeStatus.NEEDS_REVIEW,
+              },
+            });
+            logger.warn({
+              event: 'sync.geocode.needs_review',
+              apt: fresh.name,
+              reason: result.reason,
+            });
+          } else {
+            await prisma.apartment.update({
+              where: { id: fresh.id },
+              data: { geocodeStatus: GeocodeStatus.FAILED },
+            });
+            logger.warn({
+              event: 'sync.geocode.failed',
+              apt: fresh.name,
+              reason: result.reason,
+            });
+          }
+        })
+        .catch((err) => {
+          logger.warn({
+            event: 'sync.geocode.error',
+            apt: fresh.name,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
+    }
 
     const activeLinenTypes = Array.from(kit.keys());
     const icalActive: Array<{ source: IcalSource; url: string }> = [];
@@ -398,11 +531,7 @@ async function syncApartments(zoneIds: Map<ZoneName, string>) {
           create: { apartmentId: apt.id, linenType, quantity: qty },
           update: { quantity: qty },
         }),
-        prisma.linenStock.upsert({
-          where: { apartmentId_linenType: { apartmentId: apt.id, linenType } },
-          create: { apartmentId: apt.id, linenType, quantity: qty },
-          update: { quantity: qty },
-        }),
+        // LinenStock NOT synced from Airtable (operational state, managed by bots)
       );
     }
     for (const { source, url } of icalActive) {
@@ -421,12 +550,7 @@ async function syncApartments(zoneIds: Map<ZoneName, string>) {
           ...(activeLinenTypes.length > 0 ? { linenType: { notIn: activeLinenTypes } } : {}),
         },
       }),
-      prisma.linenStock.deleteMany({
-        where: {
-          apartmentId: apt.id,
-          ...(activeLinenTypes.length > 0 ? { linenType: { notIn: activeLinenTypes } } : {}),
-        },
-      }),
+      // LinenStock cleanup disabled: stock is operational state managed by bots
       prisma.icalUrl.deleteMany({
         where: {
           apartmentId: apt.id,
@@ -456,6 +580,7 @@ const INVENTARIO_LABEL_TO_LINEN: Record<string, LinenType> = {
   "Copripiumino singolo": LinenType.COPRIPIUMINO_SINGOLO,
   "Asciugamano doccia": LinenType.ASCIUGAMANO_DOCCIA,
   "Asciugamano viso": LinenType.ASCIUGAMANO_VISO,
+  "Asciugamano viso piccolo": LinenType.ASCIUGAMANO_VISO_PICCOLO,
   "Asciugamano bidet": LinenType.ASCIUGAMANO_BIDET,
   Scendibagno: LinenType.SCENDIBAGNO,
   "Torcione cucina": LinenType.TORCIONE_CUCINA,
@@ -501,10 +626,14 @@ async function syncInventario() {
 
 export async function runSync(): Promise<SyncResult> {
   warnings = [];
+  unknownZoneCount = 0;
+  aptWithZoneCount = 0;
+  aptWithoutZoneCount = 0;
   const start = Date.now();
   console.log('=== Airtable → Postgres sync ===');
   console.log(`Base: ${AIRTABLE_BASE_ID}`);
   console.log(`Chunk size: ${APT_CHUNK_SIZE}`);
+  console.log('LinenStock NOT synced from Airtable (operational state, managed by bots)');
   console.log('');
 
   const zoneIds = await syncZones();
@@ -536,6 +665,11 @@ export async function runSync(): Promise<SyncResult> {
   console.log(`  IcalUrl:      ${counts.icalUrls}`);
   console.log(`  Cleaner:      ${counts.cleaners}`);
   console.log(`  CleanerZone:  ${counts.cleanerZones}`);
+  console.log('');
+  console.log('Zone:');
+  console.log(`  Apt con zona:        ${aptWithZoneCount}`);
+  console.log(`  Apt senza zona:      ${aptWithoutZoneCount}`);
+  console.log(`  Zone non riconosciute: ${unknownZoneCount}`);
 
   if (warnings.length > 0) {
     console.log('');

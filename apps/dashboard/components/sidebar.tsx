@@ -8,6 +8,7 @@ import {
   Calendar,
   Home,
   LogOut,
+  Map,
   MapPin,
   Package,
   Truck,
@@ -29,6 +30,7 @@ type NavItem = {
 const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Home", icon: Home },
   { href: "/apartments", label: "Appartamenti", icon: Building2 },
+  { href: "/map", label: "Mappa", icon: Map },
   { href: "/calendar", label: "Calendario", icon: Calendar },
   { href: "/cleaners", label: "Cleaner", icon: Users },
   { href: "/zones", label: "Zone", icon: MapPin },
