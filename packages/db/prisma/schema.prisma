@@ -23,29 +23,40 @@ model Host {
 }
 
 model Apartment {
-  id           String       @id @default(cuid())
-  airtableId   String?      @unique
-  name         String
-  address      String
-  bnbCode      String?
-  zoneId       String?
-  zone         Zone?        @relation(fields: [zoneId], references: [id])
-  maxGuests    Int          @default(2)
-  hostId       String
-  host         Host         @relation(fields: [hostId], references: [id])
-  icalUrls     IcalUrl[]
-  kit          KitItem[]
-  bookings     Booking[]
-  cleanings    Cleaning[]
-  deliveries   Delivery[]
-  stockItems   LinenStock[]
-  cleanerNotes String?
-  active       Boolean      @default(true)
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  id            String         @id @default(cuid())
+  airtableId    String?        @unique
+  name          String
+  address       String
+  bnbCode       String?
+  zoneId        String?
+  zone          Zone?          @relation(fields: [zoneId], references: [id])
+  maxGuests     Int            @default(2)
+  hostId        String
+  host          Host           @relation(fields: [hostId], references: [id])
+  icalUrls      IcalUrl[]
+  kit           KitItem[]
+  bookings      Booking[]
+  cleanings     Cleaning[]
+  deliveries    Delivery[]
+  stockItems    LinenStock[]
+  cleanerNotes  String?
+  latitude      Float?
+  longitude     Float?
+  geocodeStatus GeocodeStatus  @default(PENDING)
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   @@index([hostId])
   @@index([zoneId])
+}
+
+enum GeocodeStatus {
+  PENDING
+  OK
+  FAILED
+  MANUAL
+  NEEDS_REVIEW
 }
 
 model Zone {
@@ -90,6 +101,7 @@ enum LinenType {
   COPRIPIUMINO_MATRIMONIALE
   ASCIUGAMANO_DOCCIA
   ASCIUGAMANO_VISO
+  ASCIUGAMANO_VISO_PICCOLO
   ASCIUGAMANO_BIDET
   SCENDIBAGNO
   TORCIONE_CUCINA
@@ -152,17 +164,18 @@ enum CleaningStatus {
 }
 
 model Cleaner {
-  id             String        @id @default(cuid())
-  airtableId     String?       @unique
+  id             String           @id @default(cuid())
+  airtableId     String?          @unique
   name           String
-  phone          String?       @unique
+  phone          String?          @unique
   cleanerGroup   String?
-  active         Boolean       @default(true)
-  pin            String?       @unique
-  telegramChatId String?       @unique
+  active         Boolean          @default(true)
+  pin            String?          @unique
+  telegramChatId String?          @unique
   zones          CleanerZone[]
   cleanings      Cleaning[]
-  createdAt      DateTime      @default(now())
+  absences       CleanerAbsence[]
+  createdAt      DateTime         @default(now())
 }
 
 model CleanerZone {
@@ -264,14 +277,30 @@ model Delivery {
 // === MANAGEMENT / ALERTS ===
 
 model Manager {
-  id             String   @id @default(cuid())
-  name           String
-  phone          String?
-  pin            String?  @unique
-  telegramChatId String?  @unique
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id              String           @id @default(cuid())
+  name            String
+  phone           String?
+  pin             String?          @unique
+  telegramChatId  String?          @unique
+  active          Boolean          @default(true)
+  absencesCreated CleanerAbsence[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+}
+
+model CleanerAbsence {
+  id                 String   @id @default(cuid())
+  cleanerId          String
+  cleaner            Cleaner  @relation(fields: [cleanerId], references: [id], onDelete: Cascade)
+  dateFrom           DateTime
+  dateTo             DateTime
+  reason             String?
+  createdByManagerId String
+  createdByManager   Manager  @relation(fields: [createdByManagerId], references: [id])
+  createdAt          DateTime @default(now())
+
+  @@index([cleanerId, dateFrom, dateTo])
+  @@index([dateFrom, dateTo])
 }
 
 enum AlertType {
@@ -280,6 +309,7 @@ enum AlertType {
   DELIVERY_SKIPPED
   DELIVERY_PROBLEM
   CLEANING_OVERDUE
+  MAINTENANCE_REPORT
   SYSTEM
 }
 

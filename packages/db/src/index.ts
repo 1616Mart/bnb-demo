@@ -8,5 +8,6 @@ export {
   DeliveryStatus,
   AlertType,
   AlertSeverity,
+  GeocodeStatus,
 } from '@prisma/client';
 export type * from '@prisma/client';

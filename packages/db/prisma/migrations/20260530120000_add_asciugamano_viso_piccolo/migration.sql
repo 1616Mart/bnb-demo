@@ -1,0 +1,3 @@
+-- AlterEnum
+ALTER TYPE "LinenType" ADD VALUE 'ASCIUGAMANO_VISO_PICCOLO';
+
