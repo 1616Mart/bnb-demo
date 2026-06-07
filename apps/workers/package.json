@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx src/scheduler.ts",
+    "start": "pnpm --filter @bnb-ops/db exec prisma generate && tsx src/scheduler.ts",
     "sync": "tsx src/airtable-sync.ts",
     "generate-pins": "tsx src/scripts/generate-pins.ts",
     "generate-warehouse-pins": "tsx src/scripts/generate-warehouse-pins.ts",
@@ -19,7 +19,8 @@
     "import-inventario-biancheria": "tsx src/scripts/import-inventario-biancheria.ts",
     "import-geocode-cache": "tsx src/scripts/import-geocode-cache.ts",
     "geocode-pending": "tsx src/scripts/geocode-pending.ts",
-    "regeocode-outliers": "tsx src/scripts/regeocode-outliers.ts"
+    "regeocode-outliers": "tsx src/scripts/regeocode-outliers.ts",
+    "build": "pnpm --filter @bnb-ops/db exec prisma generate"
   },
   "dependencies": {
     "@bnb-ops/db": "workspace:*",
