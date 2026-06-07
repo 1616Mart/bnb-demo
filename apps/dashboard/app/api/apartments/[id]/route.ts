@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server"
 
 import {
-  archiveApartment,
+  archiveApartmentOnAirtable,
   buildAirtableFields,
-  updateApartment,
+  updateApartmentOnAirtable,
 } from "@/lib/airtable"
 import { prisma } from "@/lib/prisma"
 import { revalidateApartments } from "@/lib/revalidate"
@@ -96,29 +96,25 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   }
   const data = parsed.data
 
-  const apartment = await prisma.apartment.findUnique({
+  const existing = await prisma.apartment.findUnique({
     where: { id },
-    select: { airtableId: true },
+    select: {
+      id: true,
+      address: true,
+      airtableId: true,
+      latitude: true,
+    },
   })
-  if (!apartment) {
+  if (!existing) {
     return NextResponse.json(
       { success: false, error: "Apartment non trovato" },
       { status: 404 },
     )
   }
-  if (!apartment.airtableId) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Apartment senza airtableId — non sincronizzabile",
-      },
-      { status: 400 },
-    )
-  }
 
   const host = await prisma.host.findUnique({
     where: { id: data.hostId },
-    select: { name: true, email: true, phone: true },
+    select: { id: true, name: true, email: true, phone: true },
   })
   if (!host) {
     return NextResponse.json(
@@ -131,7 +127,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   if (data.zoneId) {
     const zone = await prisma.zone.findUnique({
       where: { id: data.zoneId },
-      select: { name: true },
+      select: { id: true, name: true },
     })
     if (!zone) {
       return NextResponse.json(
@@ -142,33 +138,84 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     zoneName = zone.name
   }
 
-  const fields = buildAirtableFields({
-    name: data.name,
-    address: data.address,
-    bnbCode: data.bnbCode,
-    cleanerNotes: data.cleanerNotes ?? null,
-    hostName: host.name,
-    hostEmail: host.email,
-    hostPhone: host.phone,
-    zoneName,
-    kit: data.kit,
-    icalUrls: data.icalUrls,
-  })
+  const addressChanged = existing.address !== data.address
+  const resetGeocode =
+    addressChanged && existing.latitude !== null
+      ? { latitude: null, longitude: null, geocodeStatus: "PENDING" as const }
+      : {}
 
+  const kitToCreate = LINEN_KEYS.filter((k) => data.kit[k] > 0).map((k) => ({
+    linenType: k,
+    quantity: data.kit[k],
+  }))
+  const icalToCreate = ICAL_SOURCES.filter(
+    (s) => data.icalUrls[s] && data.icalUrls[s].length > 0,
+  ).map((s) => ({
+    source: s,
+    url: data.icalUrls[s],
+    active: true,
+  }))
+
+  // 1. Update Postgres (mandatory). Sostituisce kit + ical via deleteMany + create.
   try {
-    const record = await updateApartment(apartment.airtableId, fields)
-    revalidateApartments()
-    return NextResponse.json({
-      success: true,
-      data: { airtableId: record.id },
-    })
+    await prisma.$transaction([
+      prisma.kitItem.deleteMany({ where: { apartmentId: id } }),
+      prisma.icalUrl.deleteMany({ where: { apartmentId: id } }),
+      prisma.apartment.update({
+        where: { id },
+        data: {
+          name: data.name,
+          address: data.address,
+          bnbCode: data.bnbCode,
+          hostId: data.hostId,
+          zoneId: data.zoneId ?? null,
+          maxGuests: data.maxGuests,
+          cleanerNotes: data.cleanerNotes ?? null,
+          ...resetGeocode,
+          kit: { create: kitToCreate },
+          icalUrls: { create: icalToCreate },
+        },
+      }),
+    ])
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Errore Airtable"
+    const message = err instanceof Error ? err.message : "Errore Postgres"
     return NextResponse.json(
       { success: false, error: message },
       { status: 500 },
     )
   }
+
+  // 2. Best-effort Airtable
+  let airtableSynced: boolean | null = null
+  if (existing.airtableId) {
+    const fields = buildAirtableFields({
+      name: data.name,
+      address: data.address,
+      bnbCode: data.bnbCode,
+      cleanerNotes: data.cleanerNotes ?? null,
+      hostName: host.name,
+      hostEmail: host.email,
+      hostPhone: host.phone,
+      zoneName,
+      kit: data.kit,
+      icalUrls: data.icalUrls,
+    })
+    airtableSynced = await updateApartmentOnAirtable(
+      existing.airtableId,
+      fields,
+    )
+  }
+
+  revalidateApartments()
+  return NextResponse.json({
+    success: true,
+    data: {
+      id,
+      airtableId: existing.airtableId,
+      airtableSynced,
+      geocodeReset: addressChanged && existing.latitude !== null,
+    },
+  })
 }
 
 export async function DELETE(_request: Request, { params }: RouteContext) {
@@ -176,7 +223,7 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
 
   const apartment = await prisma.apartment.findUnique({
     where: { id },
-    select: { airtableId: true },
+    select: { id: true, airtableId: true, active: true },
   })
   if (!apartment) {
     return NextResponse.json(
@@ -184,25 +231,30 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
       { status: 404 },
     )
   }
-  if (!apartment.airtableId) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Apartment senza airtableId — non sincronizzabile",
-      },
-      { status: 400 },
-    )
-  }
 
+  // 1. Soft delete su Postgres (mandatory)
   try {
-    await archiveApartment(apartment.airtableId)
-    revalidateApartments()
-    return NextResponse.json({ success: true })
+    await prisma.apartment.update({
+      where: { id },
+      data: { active: false },
+    })
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Errore Airtable"
+    const message = err instanceof Error ? err.message : "Errore Postgres"
     return NextResponse.json(
       { success: false, error: message },
       { status: 500 },
     )
   }
+
+  // 2. Best-effort Airtable
+  let airtableSynced: boolean | null = null
+  if (apartment.airtableId) {
+    airtableSynced = await archiveApartmentOnAirtable(apartment.airtableId)
+  }
+
+  revalidateApartments()
+  return NextResponse.json({
+    success: true,
+    data: { id, airtableSynced },
+  })
 }

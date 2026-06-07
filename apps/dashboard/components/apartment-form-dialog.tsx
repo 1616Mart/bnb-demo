@@ -90,8 +90,8 @@ export function ApartmentFormDialog({
               : "Modifica appartamento"}
           </DialogTitle>
           <DialogDescription>
-            Le modifiche vengono scritte su Airtable. Il sync ne propaga gli
-            effetti nel DB entro pochi minuti.
+            Le modifiche sono scritte subito sul database e propagate su
+            Airtable in background.
           </DialogDescription>
         </DialogHeader>
         {loading ? (

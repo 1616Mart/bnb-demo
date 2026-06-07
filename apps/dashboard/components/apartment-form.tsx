@@ -103,9 +103,7 @@ export function ApartmentForm({
       }
 
       toast.success(
-        mode === "create"
-          ? "Appartamento creato. Sarà visibile dopo il prossimo sync."
-          : "Appartamento aggiornato. Sarà visibile dopo il prossimo sync.",
+        mode === "create" ? "Appartamento creato" : "Appartamento aggiornato",
       )
       router.refresh()
       onSuccess?.()

@@ -130,6 +130,50 @@ export async function archiveApartment(
   )
 }
 
+// === Best-effort wrappers ===
+// Postgres è source of truth; Airtable è specchio: ogni write può fallire senza
+// bloccare la response. Loggano warning e ritornano `null`/`false` su errore.
+
+export async function createApartmentOnAirtable(
+  fields: ApartmentFields,
+): Promise<{ airtableId: string } | null> {
+  try {
+    const record = await createApartment(fields)
+    return { airtableId: record.id }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.warn("[airtable] createApartment failed:", message)
+    return null
+  }
+}
+
+export async function updateApartmentOnAirtable(
+  airtableId: string,
+  fields: ApartmentFields,
+): Promise<boolean> {
+  try {
+    await updateApartment(airtableId, fields)
+    return true
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.warn("[airtable] updateApartment failed:", message)
+    return false
+  }
+}
+
+export async function archiveApartmentOnAirtable(
+  airtableId: string,
+): Promise<boolean> {
+  try {
+    await archiveApartment(airtableId)
+    return true
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.warn("[airtable] archiveApartment failed:", message)
+    return false
+  }
+}
+
 // === CLEANERS ===
 
 export type CleanerPayload = {
