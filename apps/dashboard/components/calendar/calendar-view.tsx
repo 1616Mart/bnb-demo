@@ -35,7 +35,7 @@ const SOURCE_OPTIONS = Object.entries(SOURCE_COLOR).map(([value, meta]) => ({
 }))
 
 export function CalendarView({ bookings, apartments }: Props) {
-  const [view, setView] = useState<ViewMode>("month")
+  const [view, setView] = useState<ViewMode>("timeline")
   const [currentMonth, setCurrentMonth] = useState(() =>
     startOfMonth(new Date()),
   )

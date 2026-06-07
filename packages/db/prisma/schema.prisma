@@ -270,7 +270,9 @@ model Delivery {
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
+  @@unique([scheduledFor, apartmentId])
   @@index([scheduledFor])
+  @@index([scheduledFor, status])
   @@index([apartmentId])
 }
 

@@ -13,6 +13,7 @@ import {
   generateDeliveriesForTomorrow,
   sendDeliveryListToWarehouses,
 } from './telegram/deliveries.js';
+import { generateDeliveryReport } from './telegram/delivery-report.js';
 import { checkStockAndAlert } from './telegram/stock-alerts.js';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
@@ -26,6 +27,7 @@ const SHUTDOWN_TIMEOUT_MS = 5 * 60 * 1000;
 const TELEGRAM_CLEANER_TOKEN = process.env.TELEGRAM_CLEANER_BOT_TOKEN;
 const TELEGRAM_MAGAZZINO_TOKEN = process.env.TELEGRAM_MAGAZZINO_BOT_TOKEN;
 const TELEGRAM_MANAGER_TOKEN = process.env.TELEGRAM_MANAGER_BOT_TOKEN;
+const STOCK_ALERTS_ENABLED = process.env.STOCK_ALERTS_ENABLED === 'true';
 
 type AirtableSyncLog = {
   startedAt: string;
@@ -290,6 +292,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === 'POST' && req.url === '/delivery-report') {
+    logger.info({ event: 'delivery.report.trigger.http' }, '🔁 Delivery report triggered via HTTP');
+    void runDeliveryReport('manual');
+    res.writeHead(202, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'started' }));
+    return;
+  }
+
   res.writeHead(404);
   res.end();
 });
@@ -314,6 +324,13 @@ let magazzinoBot: Bot | null = null;
 let managerBot: Bot | null = null;
 
 async function runStockAlerts(trigger: string) {
+  if (!STOCK_ALERTS_ENABLED) {
+    logger.info(
+      { event: 'stock.alert.skipped', trigger },
+      'stock alerts disabled by config',
+    );
+    return;
+  }
   try {
     const result = await checkStockAndAlert();
     logger.info(
@@ -357,27 +374,37 @@ async function runAfternoonNotification() {
     return;
   }
 
+  await runDeliveryReport('afternoon');
+}
+
+async function runDeliveryReport(trigger: string) {
   if (!magazzinoBot) {
-    logger.info({ event: 'afternoon.skip.bot' }, 'no magazzino bot, skipping warehouse notifications');
+    logger.info({ event: 'delivery.report.skip.bot', trigger }, 'no magazzino bot, skipping delivery report');
     return;
   }
+  const tomorrow = new Date();
+  tomorrow.setHours(0, 0, 0, 0);
+  tomorrow.setDate(tomorrow.getDate() + 1);
   try {
-    const notif = await sendDeliveryListToWarehouses(magazzinoBot);
+    const result = await generateDeliveryReport(tomorrow, magazzinoBot);
     logger.info(
       {
-        event: 'afternoon.notified',
-        warehouses: notif.warehouses,
-        deliveries: notif.deliveries,
-        sent: notif.sent,
+        event: 'delivery.report.sent',
+        trigger,
+        apartmentsCount: result.apartmentsCount,
+        totalItems: result.totalItems,
+        warehousesNotified: result.warehousesNotified,
+        messagesSent: result.messagesSent,
+        deliveriesCreated: result.deliveriesCreated,
       },
-      `notified ${notif.warehouses} warehouses about ${notif.deliveries} deliveries (${notif.sent} messages)`,
+      `delivery report: ${result.apartmentsCount} apt, ${result.totalItems} items, ${result.warehousesNotified} warehouses`,
     );
-    for (const w of notif.warnings.slice(0, 10)) {
-      logger.warn({ event: 'afternoon.notify.warn' }, w);
+    for (const w of result.warnings.slice(0, 10)) {
+      logger.warn({ event: 'delivery.report.warn', trigger }, w);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    logger.error({ event: 'afternoon.notify.error', err: msg }, 'warehouse notification failed');
+    logger.error({ event: 'delivery.report.error', trigger, err: msg }, 'delivery report failed');
   }
 }
 

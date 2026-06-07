@@ -16,6 +16,7 @@ import {
 
 import { prisma } from "../airtable-sync.js"
 import { createAlert } from "../alerts/alert-service.js"
+import { DEMO_MODE } from "../config.js"
 
 const LINEN_LABELS: Record<LinenType, string> = {
   LENZUOLO_MATRIMONIALE: "Lenzuolo matrim.",
@@ -36,9 +37,7 @@ const LINEN_LABELS: Record<LinenType, string> = {
 const MAX_DELIVERIES_PER_MSG = 10
 
 const MAIN_MENU = new InlineKeyboard()
-  .text("📋 Consegne di oggi", "wh:today")
-  .row()
-  .text("📦 Stock magazzino", "wh:stock")
+  .text("📋 Le mie consegne", "wh:today")
   .row()
   .text("ℹ️ Info", "wh:info")
 
@@ -71,10 +70,34 @@ async function findWarehouseByChat(chatId: string): Promise<Warehouse | null> {
 
 function deliveryKeyboard(deliveryId: string): InlineKeyboard {
   return new InlineKeyboard()
-    .text("✅ Consegnato", `dlv:done:${deliveryId}`)
+    .text("✅ Confermato", `delivery:confirm:${deliveryId}`)
     .row()
     .text("⏭️ Saltato", `dlv:skip:${deliveryId}`)
     .text("⚠️ Problema", `dlv:problem:${deliveryId}`)
+}
+
+async function todayDeliveryProgress(): Promise<{
+  total: number
+  pending: number
+  confirmed: number
+}> {
+  const today = startOfDay(new Date())
+  const tomorrow = addDays(today, 1)
+  const grouped = await prisma.delivery.groupBy({
+    by: ["status"],
+    where: { scheduledFor: { gte: today, lt: tomorrow } },
+    _count: { _all: true },
+  })
+  let pending = 0
+  let confirmed = 0
+  let total = 0
+  for (const g of grouped) {
+    const n = g._count._all
+    total += n
+    if (g.status === DeliveryStatus.DELIVERED) confirmed += n
+    else if (g.status === DeliveryStatus.SCHEDULED) pending += n
+  }
+  return { total, pending, confirmed }
 }
 
 async function sendMainMenu(ctx: Context, w: Warehouse) {
@@ -107,12 +130,25 @@ async function sendTodayDeliveries(ctx: Context, warehouseId: string) {
     },
   })
 
+  const progress = await todayDeliveryProgress()
+
   if (deliveries.length === 0) {
-    await ctx.reply("Nessuna consegna per oggi 🎉")
+    if (progress.confirmed > 0 && progress.pending === 0) {
+      await ctx.reply(
+        `🎉 Tutte le consegne completate per oggi! Grazie.\n\nConsegne completate: ${progress.confirmed}/${progress.total}`,
+        { reply_markup: MAIN_MENU },
+      )
+    } else {
+      await ctx.reply("✅ Non ci sono consegne pending oggi", {
+        reply_markup: MAIN_MENU,
+      })
+    }
     return
   }
 
-  await ctx.reply(`Consegne di oggi (${deliveries.length}):`)
+  await ctx.reply(
+    `Consegne di oggi: ${deliveries.length} da fare\nConsegne completate: ${progress.confirmed}/${progress.total}`,
+  )
   for (const d of deliveries.slice(0, MAX_DELIVERIES_PER_MSG)) {
     const kitLines = d.apartment.kit
       .filter((k) => k.quantity > 0)
@@ -202,6 +238,16 @@ export function createMagazzinoBot(token: string): Bot {
       return
     }
     await sendMainMenu(ctx, w)
+  })
+
+  bot.command("consegne", async (ctx) => {
+    const chatId = ctx.chat.id.toString()
+    const w = await findWarehouseByChat(chatId)
+    if (!w) {
+      await ctx.reply("Non sei connesso. Invia il tuo PIN a 6 cifre.")
+      return
+    }
+    await sendTodayDeliveries(ctx, w.id)
   })
 
   // === Auth via PIN + reason capture ===
@@ -320,8 +366,10 @@ export function createMagazzinoBot(token: string): Bot {
   })
 
   // === Delivery actions ===
-  bot.callbackQuery(/^dlv:done:(.+)$/, async (ctx) => {
-    const id = ctx.match[1]
+  async function handleConfirmDelivery(
+    ctx: Context,
+    id: string,
+  ): Promise<void> {
     const chatId = ctx.chat?.id.toString()
     if (!chatId) {
       await ctx.answerCallbackQuery()
@@ -332,21 +380,54 @@ export function createMagazzinoBot(token: string): Bot {
       await ctx.answerCallbackQuery({ text: "Non sei connesso" })
       return
     }
-    const delivery = await prisma.delivery.findUnique({ where: { id } })
+    const delivery = await prisma.delivery.findUnique({
+      where: { id },
+      include: { apartment: { select: { name: true } } },
+    })
     if (!delivery) {
       await ctx.answerCallbackQuery({ text: "Consegna non trovata" })
       return
     }
-    await prisma.delivery.update({
-      where: { id },
-      data: {
-        status: DeliveryStatus.DELIVERED,
-        deliveredAt: new Date(),
-        warehouseId: w.id,
-      },
+    if (!DEMO_MODE) {
+      await prisma.delivery.update({
+        where: { id },
+        data: {
+          status: DeliveryStatus.DELIVERED,
+          deliveredAt: new Date(),
+          warehouseId: w.id,
+        },
+      })
+    }
+    await ctx.answerCallbackQuery({
+      text: DEMO_MODE ? "Demo" : "Confermato!",
     })
-    await ctx.answerCallbackQuery({ text: "Consegnato!" })
-    await ctx.reply("✅ Consegnato.")
+    try {
+      await ctx.editMessageReplyMarkup(undefined)
+    } catch {
+      // ignore
+    }
+    const prefix = DEMO_MODE ? "🧪 (demo) " : ""
+    await ctx.reply(`${prefix}✅ ${delivery.apartment.name} confermato`)
+
+    const progress = await todayDeliveryProgress()
+    if (progress.pending === 0 && progress.confirmed > 0) {
+      await ctx.reply(
+        `🎉 Tutte le consegne completate per oggi! Grazie.\n\nConsegne completate: ${progress.confirmed}/${progress.total}`,
+        { reply_markup: MAIN_MENU },
+      )
+    } else if (progress.total > 0) {
+      await ctx.reply(
+        `Consegne completate: ${progress.confirmed}/${progress.total}`,
+      )
+    }
+  }
+
+  bot.callbackQuery(/^delivery:confirm:(.+)$/, async (ctx) => {
+    await handleConfirmDelivery(ctx, ctx.match[1])
+  })
+
+  bot.callbackQuery(/^dlv:done:(.+)$/, async (ctx) => {
+    await handleConfirmDelivery(ctx, ctx.match[1])
   })
 
   bot.callbackQuery(/^dlv:skip:(.+)$/, async (ctx) => {
