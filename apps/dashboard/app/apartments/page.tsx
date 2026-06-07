@@ -63,7 +63,7 @@ export default async function ApartmentsPage() {
           Nessun host trovato. Lancia il sync da Airtable.
         </div>
       ) : (
-        <Accordion type="multiple" className="space-y-3">
+        <Accordion className="space-y-3">
           {hosts.map((host) => (
             <AccordionItem
               key={host.id}

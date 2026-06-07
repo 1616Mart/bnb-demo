@@ -262,7 +262,7 @@ export default async function LinenPage() {
             Nessun appartamento trovato.
           </div>
         ) : (
-          <Accordion type="multiple" className="space-y-3">
+          <Accordion className="space-y-3">
             {hosts.map((host) => {
               const aptCount = host.apartments.length
               if (aptCount === 0) return null
