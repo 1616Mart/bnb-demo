@@ -60,8 +60,8 @@ export default async function AlertsPage() {
     orderBy: [{ acknowledged: "asc" }, { createdAt: "desc" }],
   })
 
-  const active = alerts.filter((a) => !a.acknowledged)
-  const resolved = alerts.filter((a) => a.acknowledged)
+  const active = alerts.filter((a: typeof alerts[number]) => !a.acknowledged)
+  const resolved = alerts.filter((a: typeof alerts[number]) => a.acknowledged)
 
   return (
     <div className="mx-auto max-w-7xl space-y-8">
