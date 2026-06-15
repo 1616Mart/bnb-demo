@@ -119,6 +119,7 @@ export function ApartmentForm({
         onSubmit={form.handleSubmit(onSubmit)}
         className="space-y-6"
       >
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Informazioni base</CardTitle>
@@ -269,6 +270,7 @@ export function ApartmentForm({
           </CardContent>
         </Card>
 
+        <div className="space-y-6">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Biancheria</CardTitle>
@@ -276,7 +278,7 @@ export function ApartmentForm({
               Quantità del kit standard per ogni tipo
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <CardContent className="grid gap-3 sm:grid-cols-2">
             {LINEN_KEYS.map((key) => (
               <FormField
                 key={key}
@@ -335,6 +337,8 @@ export function ApartmentForm({
             ))}
           </CardContent>
         </Card>
+        </div>
+        </div>
 
         <div className="flex justify-end gap-2">
           {onCancel ? (

@@ -112,141 +112,143 @@ export function CleanerForm({
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Informazioni</CardTitle>
-            <CardDescription>Dati anagrafici del cleaner</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            <FormField
-              control={form.control}
-              name="name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Nome</FormLabel>
-                  <FormControl>
-                    <Input {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="phone"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Telefono</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="tel"
-                      placeholder="+39 …"
-                      {...field}
-                      value={field.value ?? ""}
-                      onChange={(e) =>
-                        field.onChange(
-                          e.target.value.length === 0 ? null : e.target.value,
-                        )
-                      }
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="cleanerGroup"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Gruppo</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Informazioni</CardTitle>
+              <CardDescription>Dati anagrafici del cleaner</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4">
+              <FormField
+                control={form.control}
+                name="name"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Nome</FormLabel>
                     <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Seleziona gruppo" />
-                      </SelectTrigger>
+                      <Input {...field} />
                     </FormControl>
-                    <SelectContent>
-                      {CLEANER_GROUPS.map((g) => (
-                        <SelectItem key={g} value={g}>
-                          {CLEANER_GROUP_LABELS[g]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="active"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Stato</FormLabel>
-                  <FormControl>
-                    <label className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-                      <Checkbox
-                        checked={field.value}
-                        onCheckedChange={(v) => field.onChange(v === true)}
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="phone"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Telefono</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="tel"
+                        placeholder="+39 …"
+                        {...field}
+                        value={field.value ?? ""}
+                        onChange={(e) =>
+                          field.onChange(
+                            e.target.value.length === 0 ? null : e.target.value,
+                          )
+                        }
                       />
-                      <span>Attivo</span>
-                    </label>
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </CardContent>
-        </Card>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="cleanerGroup"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Gruppo</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Seleziona gruppo" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {CLEANER_GROUPS.map((g) => (
+                          <SelectItem key={g} value={g}>
+                            {CLEANER_GROUP_LABELS[g]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="active"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Stato</FormLabel>
+                    <FormControl>
+                      <label className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
+                        <Checkbox
+                          checked={field.value}
+                          onCheckedChange={(v) => field.onChange(v === true)}
+                        />
+                        <span>Attivo</span>
+                      </label>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Zone coperte</CardTitle>
-            <CardDescription>
-              Spunta le zone in cui questo cleaner può intervenire
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <FormField
-              control={form.control}
-              name="zoneIds"
-              render={({ field }) => (
-                <FormItem>
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {zones.map((zone) => {
-                      const checked = field.value.includes(zone.id)
-                      return (
-                        <Label
-                          key={zone.id}
-                          className="flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 font-normal"
-                        >
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={(v) => {
-                              const isChecked = v === true
-                              if (isChecked) {
-                                if (!checked) {
-                                  field.onChange([...field.value, zone.id])
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Zone coperte</CardTitle>
+              <CardDescription>
+                Spunta le zone in cui questo cleaner può intervenire
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <FormField
+                control={form.control}
+                name="zoneIds"
+                render={({ field }) => (
+                  <FormItem>
+                    <div className="grid max-h-[400px] gap-2 overflow-y-auto pr-1">
+                      {zones.map((zone) => {
+                        const checked = field.value.includes(zone.id)
+                        return (
+                          <Label
+                            key={zone.id}
+                            className="flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 font-normal"
+                          >
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={(v) => {
+                                const isChecked = v === true
+                                if (isChecked) {
+                                  if (!checked) {
+                                    field.onChange([...field.value, zone.id])
+                                  }
+                                } else {
+                                  field.onChange(
+                                    field.value.filter((id) => id !== zone.id),
+                                  )
                                 }
-                              } else {
-                                field.onChange(
-                                  field.value.filter((id) => id !== zone.id),
-                                )
-                              }
-                            }}
-                          />
-                          <span>{zone.name}</span>
-                        </Label>
-                      )
-                    })}
-                  </div>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </CardContent>
-        </Card>
+                              }}
+                            />
+                            <span>{zone.name}</span>
+                          </Label>
+                        )
+                      })}
+                    </div>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </CardContent>
+          </Card>
+        </div>
 
         <div className="flex justify-end gap-2">
           {onCancel ? (
