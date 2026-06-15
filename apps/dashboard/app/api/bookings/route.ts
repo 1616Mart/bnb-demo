@@ -54,6 +54,7 @@ export async function GET(request: Request) {
     source: b.source,
     status: b.status,
     rawSummary: b.rawSummary,
+    numGuests: b.numGuests,
   }))
 
   return NextResponse.json({ bookings, apartments })

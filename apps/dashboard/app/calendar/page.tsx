@@ -32,6 +32,7 @@ export default async function CalendarPage() {
     source: b.source,
     status: b.status,
     rawSummary: b.rawSummary,
+    numGuests: b.numGuests,
   }))
 
   const apartmentOptions: ApartmentOption[] = apartments.map((a) => ({

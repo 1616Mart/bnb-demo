@@ -339,9 +339,19 @@ export function TimelineView({ apartmentFilter, sourceFilter }: Props) {
                           guest,
                           `${formatDateShort(new Date(b.checkIn))} → ${formatDateShort(new Date(b.checkOut))}`,
                           `${nights(new Date(b.checkIn), new Date(b.checkOut))} notti · ${col.label}`,
-                        ].join("\n")}
+                          b.numGuests && b.numGuests > 0
+                            ? `${b.numGuests} ospiti`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join("\n")}
                       >
                         <span className="truncate">{guest}</span>
+                        {b.numGuests && b.numGuests > 0 ? (
+                          <span className="ml-1.5 shrink-0 text-[10px] opacity-80">
+                            👤 {b.numGuests}
+                          </span>
+                        ) : null}
                       </div>
                     )
                   })}

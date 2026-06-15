@@ -83,7 +83,12 @@ export function ListView({ bookings }: Props) {
                         </Link>
                       </TableCell>
                       <TableCell className="text-muted-foreground">
-                        {b.rawSummary ?? "—"}
+                        <span>{b.rawSummary ?? "—"}</span>
+                        {b.numGuests && b.numGuests > 0 ? (
+                          <span className="ml-2 text-xs opacity-70">
+                            👤 {b.numGuests} ospit{b.numGuests === 1 ? "e" : "i"}
+                          </span>
+                        ) : null}
                       </TableCell>
                       <TableCell>{formatDateShort(b.checkIn)}</TableCell>
                       <TableCell>{formatDateShort(b.checkOut)}</TableCell>
@@ -151,7 +156,14 @@ export function ListView({ bookings }: Props) {
                           {b.apartmentName}
                         </Link>
                       </TableCell>
-                      <TableCell>{b.rawSummary ?? "—"}</TableCell>
+                      <TableCell>
+                        <span>{b.rawSummary ?? "—"}</span>
+                        {b.numGuests && b.numGuests > 0 ? (
+                          <span className="ml-2 text-xs opacity-70">
+                            👤 {b.numGuests} ospit{b.numGuests === 1 ? "e" : "i"}
+                          </span>
+                        ) : null}
+                      </TableCell>
                       <TableCell>{formatDateShort(b.checkIn)}</TableCell>
                       <TableCell>{formatDateShort(b.checkOut)}</TableCell>
                       <TableCell className="text-right">

@@ -213,9 +213,19 @@ export function MonthView({ bookings, currentMonth }: Props) {
                     `${formatDateShort(seg.booking.checkIn)} → ${formatDateShort(seg.booking.checkOut)}`,
                     `${nights(seg.booking.checkIn, seg.booking.checkOut)} notti · ${col.label}`,
                     `${seg.booking.apartmentName}`,
-                  ].join("\n")}
+                    seg.booking.numGuests && seg.booking.numGuests > 0
+                      ? `${seg.booking.numGuests} ospiti`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join("\n")}
                 >
                   <span className="truncate">{guest}</span>
+                  {seg.booking.numGuests && seg.booking.numGuests > 0 ? (
+                    <span className="ml-1 shrink-0 opacity-80">
+                      ({seg.booking.numGuests})
+                    </span>
+                  ) : null}
                 </div>
               )
             })}

@@ -7,6 +7,7 @@ export type SerializedBooking = {
   source: string
   status: string
   rawSummary: string | null
+  numGuests: number | null
 }
 
 export type ApartmentOption = {
@@ -158,6 +159,7 @@ export function deserialize(b: SerializedBooking): {
   source: string
   status: string
   rawSummary: string | null
+  numGuests: number | null
 } {
   return {
     ...b,
