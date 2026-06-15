@@ -45,16 +45,16 @@ export function ApartmentRowActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem
-            onSelect={() => router.push(`/apartments/${apartmentId}`)}
+            onClick={() => router.push(`/apartments/${apartmentId}`)}
           >
             Vedi dettaglio
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setEditOpen(true)}>
+          <DropdownMenuItem onClick={() => setEditOpen(true)}>
             Modifica
           </DropdownMenuItem>
           <DropdownMenuItem
             className="text-destructive focus:text-destructive"
-            onSelect={() => setDeleteOpen(true)}
+            onClick={() => setDeleteOpen(true)}
           >
             Elimina
           </DropdownMenuItem>

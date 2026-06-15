@@ -37,16 +37,16 @@ export function CleanerRowActions({ cleanerId, cleanerName, zones }: Props) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem
-            onSelect={() => router.push(`/cleaners/${cleanerId}`)}
+            onClick={() => router.push(`/cleaners/${cleanerId}`)}
           >
             Vedi dettaglio
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setEditOpen(true)}>
+          <DropdownMenuItem onClick={() => setEditOpen(true)}>
             Modifica
           </DropdownMenuItem>
           <DropdownMenuItem
             className="text-destructive focus:text-destructive"
-            onSelect={() => setDeleteOpen(true)}
+            onClick={() => setDeleteOpen(true)}
           >
             Elimina
           </DropdownMenuItem>
