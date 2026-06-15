@@ -153,7 +153,10 @@ model Booking {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
+  @@unique([apartmentId, source, checkIn, checkOut])
   @@index([apartmentId, checkOut])
+  @@index([checkIn])
+  @@index([checkOut])
 }
 
 enum CleaningStatus {

@@ -20,6 +20,7 @@
     "import-geocode-cache": "tsx src/scripts/import-geocode-cache.ts",
     "geocode-pending": "tsx src/scripts/geocode-pending.ts",
     "regeocode-outliers": "tsx src/scripts/regeocode-outliers.ts",
+    "dedup-bookings": "tsx src/scripts/dedup-bookings.ts",
     "build": "pnpm --filter @bnb-ops/db exec prisma generate"
   },
   "dependencies": {

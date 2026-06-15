@@ -54,7 +54,14 @@ async function processFeed(job: FeedJob, warnings: string[]): Promise<FeedStats>
 
     try {
       await prisma.booking.upsert({
-        where: { externalUid: ev.uid },
+        where: {
+          apartmentId_source_checkIn_checkOut: {
+            apartmentId: job.apartmentId,
+            source: sourceStr,
+            checkIn: ev.checkIn,
+            checkOut: ev.checkOut,
+          },
+        },
         create: {
           apartmentId: job.apartmentId,
           externalUid: ev.uid,
@@ -67,10 +74,7 @@ async function processFeed(job: FeedJob, warnings: string[]): Promise<FeedStats>
           lastModified: ev.lastModified,
         },
         update: {
-          apartmentId: job.apartmentId,
-          source: sourceStr,
-          checkIn: ev.checkIn,
-          checkOut: ev.checkOut,
+          externalUid: ev.uid,
           status: targetStatus,
           rawSummary: ev.summary,
           rawDescription: ev.description,
