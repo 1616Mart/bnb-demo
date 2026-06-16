@@ -316,10 +316,10 @@ export function TimelineView({ apartmentFilter, sourceFilter }: Props) {
                     const clippedEnd = endOffset > days.length - 1
                     const fromCol = Math.max(0, startOffset)
                     const toCol = Math.min(days.length - 1, endOffset)
-                    const left = fromCol * DAY_W + 2
-                    const width = (toCol - fromCol + 1) * DAY_W - 4
+                    const left = clippedStart ? 0 : fromCol * DAY_W + DAY_W / 2
+                    const width = clippedEnd ? (toCol - fromCol + 1) * DAY_W - (clippedStart ? 0 : DAY_W / 2) : (toCol - fromCol) * DAY_W + (clippedStart ? DAY_W / 2 : 0)
                     const col = sourceColor(b.source)
-                    const guest = b.rawSummary ?? "Prenotazione"
+                    const guest = `${formatDateShort(new Date(b.checkIn))} → ${formatDateShort(new Date(b.checkOut))}`
                     return (
                       <div
                         key={b.id}
