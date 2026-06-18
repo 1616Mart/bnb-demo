@@ -1,10 +1,11 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowLeft, ExternalLink } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 
 import type { LinenType } from "@prisma/client"
 
 import { ApartmentDetailActions } from "@/components/apartment-detail-actions"
+import { IcalList } from "@/components/ical-list"
 import { Badge } from "@/components/ui/badge"
 import { buttonVariants } from "@/components/ui/button"
 import {
@@ -34,6 +35,10 @@ import {
   type IcalSourceKey,
   type LinenKey,
 } from "@/lib/schemas/apartment"
+import type {
+  IcalSource as IcalSourceEnum,
+  SerializedIcalUrl,
+} from "@/lib/schemas/ical-url"
 
 export const dynamic = "force-dynamic"
 
@@ -68,15 +73,6 @@ const LINEN_ORDER: LinenType[] = [
   "TORCIONE_CUCINA",
   "CARTA_IGIENICA",
 ]
-
-const ICAL_FEED_LABELS: Record<string, string> = {
-  BOOKING: "Booking.com",
-  GUESTY: "Guesty",
-  AIRBNB: "Airbnb",
-  KROSSBOOKING: "Krossbooking",
-  LODGIFY: "Lodgify",
-  ALTRO: "Altro",
-}
 
 export default async function ApartmentDetailPage({
   params,
@@ -132,9 +128,13 @@ export default async function ApartmentDetailPage({
     apartment.stockItems.map((s) => [s.linenType, s.quantity]),
   )
 
-  const sortedIcal = [...apartment.icalUrls].sort((a, b) =>
-    a.source.localeCompare(b.source),
-  )
+  const serializedIcals: SerializedIcalUrl[] = apartment.icalUrls.map((feed) => ({
+    id: feed.id,
+    source: feed.source as IcalSourceEnum,
+    url: feed.url,
+    active: feed.active,
+    lastSyncedAt: feed.lastSyncedAt ? feed.lastSyncedAt.toISOString() : null,
+  }))
 
   const formKit = { ...EMPTY_KIT }
   for (const item of apartment.kit) {
@@ -285,43 +285,16 @@ export default async function ApartmentDetailPage({
           <Card>
             <CardHeader>
               <CardTitle>Feed iCal</CardTitle>
-              <CardDescription>Sorgenti calendario configurate</CardDescription>
+              <CardDescription>
+                Aggiungi, modifica o rimuovi le sorgenti calendario. Il prossimo
+                sync (ogni 30 min) propaga le modifiche.
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              {sortedIcal.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Nessun iCal configurato.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {sortedIcal.map((feed) => (
-                    <li
-                      key={feed.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card-muted px-4 py-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium">
-                          {ICAL_FEED_LABELS[feed.source] ?? feed.source}
-                        </div>
-                        <div className="truncate text-xs text-muted-foreground">
-                          {feed.url}
-                        </div>
-                      </div>
-                      <a
-                        href={feed.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={cn(
-                          buttonVariants({ variant: "ghost", size: "sm" }),
-                        )}
-                      >
-                        Apri
-                        <ExternalLink className="size-4" />
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <IcalList
+                apartmentId={apartment.id}
+                initialIcals={serializedIcals}
+              />
             </CardContent>
           </Card>
         </TabsContent>
