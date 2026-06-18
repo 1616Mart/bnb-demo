@@ -9,7 +9,9 @@ import { createCleanerBot, sendTodayCleaningsForCleaner } from './telegram/clean
 import { runTomorrowNotification } from './telegram/tomorrow-notify.js';
 import { createMagazzinoBot } from './telegram/magazzino-bot.js';
 import { createManagerBot } from './telegram/manager-bot.js';
+import { createHostBot } from './telegram/host-bot.js';
 import { setManagerBot } from './alerts/alert-service.js';
+import { setHostBot } from './telegram/host-notifier.js';
 import {
   generateDeliveriesForTomorrow,
   sendDeliveryListToWarehouses,
@@ -28,6 +30,8 @@ const SHUTDOWN_TIMEOUT_MS = 5 * 60 * 1000;
 const TELEGRAM_CLEANER_TOKEN = process.env.TELEGRAM_CLEANER_BOT_TOKEN;
 const TELEGRAM_MAGAZZINO_TOKEN = process.env.TELEGRAM_MAGAZZINO_BOT_TOKEN;
 const TELEGRAM_MANAGER_TOKEN = process.env.TELEGRAM_MANAGER_BOT_TOKEN;
+const TELEGRAM_HOST_TOKEN =
+  process.env.TELEGRAM_HOST_BOT_TOKEN ?? process.env.HOST_BOT_TOKEN;
 const STOCK_ALERTS_ENABLED = process.env.STOCK_ALERTS_ENABLED === 'true';
 
 type AirtableSyncLog = {
@@ -366,6 +370,7 @@ logger.info({ event: 'scheduler.ical.start', schedule: ICAL_SCHEDULE }, `iCal sc
 let cleanerBot: Bot | null = null;
 let magazzinoBot: Bot | null = null;
 let managerBot: Bot | null = null;
+let hostBot: Bot | null = null;
 
 async function runStockAlerts(trigger: string) {
   if (!STOCK_ALERTS_ENABLED) {
@@ -569,6 +574,21 @@ if (TELEGRAM_MANAGER_TOKEN) {
   logger.warn({ event: 'bot.manager.skip' }, 'TELEGRAM_MANAGER_BOT_TOKEN non configurato, manager bot disabilitato');
 }
 
+if (TELEGRAM_HOST_TOKEN) {
+  hostBot = createHostBot(TELEGRAM_HOST_TOKEN);
+  setHostBot(hostBot);
+  hostBot
+    .start({ drop_pending_updates: false, onStart: (info) => {
+      logger.info({ event: 'bot.host.start', username: info.username }, `Host bot @${info.username} started`);
+    }})
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error({ event: 'bot.host.start.error', err: msg }, 'Host bot failed to start');
+    });
+} else {
+  logger.warn({ event: 'bot.host.skip' }, 'TELEGRAM_HOST_BOT_TOKEN non configurato, host bot disabilitato');
+}
+
 if (process.env.SYNC_ON_STARTUP === 'true') {
   void tickAirtable('startup');
 }
@@ -616,6 +636,16 @@ async function shutdown(signal: string) {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       logger.warn({ event: 'bot.manager.stop.error', err: msg }, 'Manager bot stop error');
+    }
+  }
+  if (hostBot) {
+    try {
+      setHostBot(null);
+      await hostBot.stop();
+      logger.info({ event: 'bot.host.stop' }, 'Host bot stopped');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn({ event: 'bot.host.stop.error', err: msg }, 'Host bot stop error');
     }
   }
 

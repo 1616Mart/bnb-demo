@@ -11,15 +11,17 @@ datasource db {
 // === ANAGRAFICHE ===
 
 model Host {
-  id         String      @id @default(cuid())
-  airtableId String?     @unique
-  name       String
-  email      String?
-  phone      String?
-  notes      String?
-  apartments Apartment[]
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  id             String      @id @default(cuid())
+  airtableId     String?     @unique
+  name           String
+  email          String?
+  phone          String?
+  notes          String?
+  pin            String?     @unique
+  telegramChatId String?     @unique
+  apartments     Apartment[]
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 }
 
 model Apartment {

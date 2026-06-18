@@ -8,6 +8,7 @@ import {
   Calendar,
   CalendarCheck,
   Home,
+  KeyRound,
   LogOut,
   Map,
   MapPin,
@@ -41,6 +42,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/deliveries", label: "Consegne", icon: Truck },
   { href: "/alerts", label: "Alert", icon: Bell },
   { href: "/managers", label: "Manager", icon: UserCog },
+  { href: "/hosts", label: "Host", icon: KeyRound },
 ]
 
 function isActive(pathname: string, href: string): boolean {

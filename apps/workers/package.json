@@ -12,6 +12,7 @@
     "create-inventario-table": "tsx src/scripts/create-inventario-table.ts",
     "seed-manager": "tsx src/scripts/seed-manager.ts",
     "generate-manager-pins": "tsx src/scripts/generate-manager-pins.ts",
+    "generate-host-pins": "tsx src/scripts/generate-host-pins.ts",
     "import-linen-stock": "tsx src/scripts/import-linen-stock.ts",
     "import-linen-stock-from-airtable": "tsx src/scripts/import-linen-stock-from-airtable.ts",
     "cleanup-zones-test": "tsx src/scripts/cleanup-zones-test.ts",
@@ -25,6 +26,7 @@
   },
   "dependencies": {
     "@bnb-ops/db": "workspace:*",
+    "@supabase/supabase-js": "^2.108.2",
     "airtable": "^0.12.2",
     "dotenv": "^16.4.7",
     "grammy": "^1.43.0",

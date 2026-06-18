@@ -5,6 +5,11 @@ import { AlertSeverity, AlertType, CleaningStatus, LinenType, Prisma, type Clean
 import { prisma } from "../airtable-sync.js"
 import { createAlert } from "../alerts/alert-service.js"
 import { DEMO_MODE } from "../config.js"
+import {
+  isSupabaseConfigured,
+  uploadCleaningPhoto,
+} from "../lib/supabase-storage.js"
+import { sendCleaningPhotosToHost } from "./host-notifier.js"
 
 const DEMO_BANNER_LINE = "🧪 *DEMO\\_MODE attivo \\- nessun dato salvato*"
 
@@ -576,11 +581,16 @@ export function createCleanerBot(token: string): Bot {
       }
       awaitingPhotoFor.set(chatId, cleaningId)
       await ctx.answerCallbackQuery({ text: "Completata" })
-      await ctx.reply("✅ Completata! Vuoi caricare una foto?", {
-        reply_markup: new InlineKeyboard()
-          .text("📷 Carica foto", `photo:${cleaningId}`)
-          .text("✅ Ho finito", `done:${cleaningId}`),
-      })
+      await ctx.reply(
+        "✅ Pulizia completata\\!\n\n📸 Manda ora la foto del *BAGNO* 🛁",
+        {
+          parse_mode: "MarkdownV2",
+          reply_markup: new InlineKeyboard().text(
+            "⏭️ Salta foto",
+            `done:${cleaningId}`,
+          ),
+        },
+      )
       return
     }
 
@@ -807,6 +817,16 @@ export function createCleanerBot(token: string): Bot {
       reply_markup: buildPostSaveKeyboard(session.cleaningId),
     })
 
+    // Prompt photo flow (bagno first, then cucina).
+    awaitingPhotoFor.set(chatId, session.cleaningId)
+    await ctx.reply("📸 Ora manda la foto del *BAGNO* 🛁", {
+      parse_mode: "MarkdownV2",
+      reply_markup: new InlineKeyboard().text(
+        "⏭️ Salta foto",
+        `done:${session.cleaningId}`,
+      ),
+    })
+
     // Anomaly check (skip in DEMO_MODE — no DB write)
     if (!DEMO_MODE) {
       const anomalies = session.items
@@ -1017,7 +1037,7 @@ export function createCleanerBot(token: string): Bot {
     await ctx.reply("Perfetto, alla prossima!", { reply_markup: MAIN_MENU })
   })
 
-  // === Photo upload ===
+  // === Photo upload: bagno → cucina → notify host ===
   bot.on("message:photo", async (ctx) => {
     const chatId = ctx.chat.id.toString()
     const cleaner = await findCleanerByChat(chatId)
@@ -1049,26 +1069,134 @@ export function createCleanerBot(token: string): Bot {
       return
     }
 
-    const update: { photoBathroomUrl?: string; photoKitchenUrl?: string } = {}
-    if (!cleaning.photoBathroomUrl) {
-      update.photoBathroomUrl = `tg:${largest.file_id}`
-    } else if (!cleaning.photoKitchenUrl) {
-      update.photoKitchenUrl = `tg:${largest.file_id}`
-    } else {
-      await ctx.reply("Hai già caricato 2 foto per questa pulizia.")
+    let kind: "bathroom" | "kitchen"
+    if (!cleaning.photoBathroomUrl) kind = "bathroom"
+    else if (!cleaning.photoKitchenUrl) kind = "kitchen"
+    else {
+      await ctx.reply("Hai già caricato bagno e cucina per questa pulizia.")
+      awaitingPhotoFor.delete(chatId)
       return
     }
-    if (!DEMO_MODE) {
+
+    if (!isSupabaseConfigured()) {
+      await ctx.reply(
+        "⚠️ Storage foto non configurato. Avvisa l'amministratore.",
+      )
+      return
+    }
+
+    // Download from Telegram CDN.
+    let buffer: Buffer
+    try {
+      const file = await ctx.api.getFile(largest.file_id)
+      if (!file.file_path) throw new Error("file_path mancante")
+      const dl = await fetch(
+        `https://api.telegram.org/file/bot${token}/${file.file_path}`,
+      )
+      if (!dl.ok) throw new Error(`Telegram download HTTP ${dl.status}`)
+      buffer = Buffer.from(await dl.arrayBuffer())
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error("[cleaner-bot] telegram download fail:", msg)
+      await ctx.reply("⚠️ Impossibile scaricare la foto. Riprova.")
+      return
+    }
+
+    // Upload to Supabase Storage.
+    let publicUrl: string
+    try {
+      const result = await uploadCleaningPhoto(cleaningId, kind, buffer)
+      publicUrl = result.publicUrl
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error("[cleaner-bot] supabase upload fail:", msg)
+      await ctx.reply("⚠️ Errore upload foto. Riprova.")
+      return
+    }
+
+    // Save URL (photo URLs are metadata, not stock-critical: written even in DEMO_MODE).
+    try {
       await prisma.cleaning.update({
         where: { id: cleaningId },
-        data: update,
+        data:
+          kind === "bathroom"
+            ? { photoBathroomUrl: publicUrl }
+            : { photoKitchenUrl: publicUrl },
       })
+      if (DEMO_MODE) {
+        console.log(
+          `[cleaner-bot] DEMO_MODE: photo ${kind} URL salvato comunque (metadata pulizia, non LinenStock)`,
+        )
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error("[cleaner-bot] DB save fail:", msg)
+      await ctx.reply("⚠️ Errore salvataggio. Riprova.")
+      return
     }
-    await ctx.reply("📷 Foto ricevuta, grazie!", {
-      reply_markup: new InlineKeyboard()
-        .text("📷 Altra foto", `photo:${cleaningId}`)
-        .text("✅ Ho finito", `done:${cleaningId}`),
+
+    if (kind === "bathroom") {
+      await ctx.reply(
+        "✅ Bagno ricevuto\\.\n\n📸 Ora manda la foto della *CUCINA* 🍳",
+        {
+          parse_mode: "MarkdownV2",
+          reply_markup: new InlineKeyboard().text(
+            "⏭️ Salta foto",
+            `done:${cleaningId}`,
+          ),
+        },
+      )
+      return
+    }
+
+    // Kitchen done → notify host.
+    awaitingPhotoFor.delete(chatId)
+    await ctx.reply("✅ Cucina ricevuta. Foto inoltrate al proprietario.", {
+      reply_markup: MAIN_MENU,
     })
+
+    try {
+      const full = await prisma.cleaning.findUnique({
+        where: { id: cleaningId },
+        include: {
+          apartment: {
+            select: {
+              name: true,
+              hostId: true,
+              host: {
+                select: { id: true, name: true, telegramChatId: true },
+              },
+            },
+          },
+          cleaner: { select: { name: true } },
+        },
+      })
+      if (full && full.photoBathroomUrl && full.photoKitchenUrl) {
+        const res = await sendCleaningPhotosToHost(
+          full.apartment.host,
+          {
+            id: full.id,
+            scheduledFor: full.scheduledFor,
+            completedAt: full.completedAt,
+            apartment: {
+              name: full.apartment.name,
+              hostId: full.apartment.hostId,
+            },
+            cleaner: full.cleaner,
+          },
+          {
+            bathroomUrl: full.photoBathroomUrl,
+            kitchenUrl: full.photoKitchenUrl,
+          },
+        )
+        if (!res.sent) {
+          console.warn("[cleaner-bot] host notify skipped:", res.reason)
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error("[cleaner-bot] host notify error:", msg)
+    }
   })
 
   return bot
