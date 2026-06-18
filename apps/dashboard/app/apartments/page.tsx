@@ -1,7 +1,10 @@
 import Link from "next/link"
+import { ListOrdered } from "lucide-react"
 
 import { ApartmentCreateButton } from "@/components/apartment-create-button"
 import { ApartmentRowActions } from "@/components/apartment-row-actions"
+import { buttonVariants } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import {
   Accordion,
   AccordionContent,
@@ -55,7 +58,16 @@ export default async function ApartmentsPage() {
             {totalApartments === 1 ? "o" : "i"} su {hosts.length} host
           </p>
         </div>
-        <ApartmentCreateButton hosts={hostOptions} zones={zoneOptions} />
+        <div className="flex items-center gap-2">
+          <Link
+            href="/apartments/priority"
+            className={cn(buttonVariants({ variant: "outline" }))}
+          >
+            <ListOrdered className="size-4" />
+            Modifica priorità
+          </Link>
+          <ApartmentCreateButton hosts={hostOptions} zones={zoneOptions} />
+        </div>
       </header>
 
       {hosts.length === 0 ? (

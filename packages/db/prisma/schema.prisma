@@ -45,6 +45,7 @@ model Apartment {
   accessInfo         String?
   cleanLinenLocation String?
   dirtyLinenLocation String?
+  priority           Int?    @unique
   latitude      Float?
   longitude     Float?
   geocodeStatus GeocodeStatus @default(PENDING)
