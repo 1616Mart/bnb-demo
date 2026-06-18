@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { CalendarDays, ChevronLeft, ChevronRight, LayoutList, List } from "lucide-react"
+import { CalendarDays, ChevronLeft, ChevronRight, LayoutList, List, Search } from "lucide-react"
 
 import { ListView } from "@/components/calendar/list-view"
 import { MonthView } from "@/components/calendar/month-view"
@@ -41,14 +41,17 @@ export function CalendarView({ bookings, apartments }: Props) {
   )
   const [apartmentId, setApartmentId] = useState<string>("all")
   const [source, setSource] = useState<string>("all")
+  const [search, setSearch] = useState<string>("")
 
   const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase()
     return bookings.filter((b) => {
       if (apartmentId !== "all" && b.apartmentId !== apartmentId) return false
       if (source !== "all" && b.source.toUpperCase() !== source) return false
+      if (needle && !b.apartmentName.toLowerCase().includes(needle)) return false
       return true
     })
-  }, [bookings, apartmentId, source])
+  }, [bookings, apartmentId, source, search])
 
   function navigateMonth(delta: number) {
     setCurrentMonth((prev) => {
@@ -125,6 +128,18 @@ export function CalendarView({ bookings, apartments }: Props) {
         ) : null}
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* Apartment search */}
+          <div className="relative w-56">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cerca appartamento..."
+              className="h-9 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+
           {/* Apartment filter */}
           <select
             value={apartmentId}
@@ -174,7 +189,11 @@ export function CalendarView({ bookings, apartments }: Props) {
       ) : null}
 
       {view === "timeline" ? (
-        <TimelineView apartmentFilter={apartmentId} sourceFilter={source} />
+        <TimelineView
+          apartmentFilter={apartmentId}
+          sourceFilter={source}
+          search={search}
+        />
       ) : null}
       {view === "month" ? (
         <MonthView bookings={filtered} currentMonth={currentMonth} />

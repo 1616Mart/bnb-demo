@@ -32,6 +32,7 @@ const MAX_DAYS = 720 // safety cap (~2 anni)
 type Props = {
   apartmentFilter: string
   sourceFilter: string
+  search?: string
 }
 
 type ApiResponse = {
@@ -39,7 +40,7 @@ type ApiResponse = {
   apartments: ApartmentOption[]
 }
 
-export function TimelineView({ apartmentFilter, sourceFilter }: Props) {
+export function TimelineView({ apartmentFilter, sourceFilter, search }: Props) {
   const today = useMemo(() => startOfDay(new Date()), [])
   const [rangeEnd, setRangeEnd] = useState(() => addDays(today, INITIAL_DAYS))
   const [bookings, setBookings] = useState<SerializedBooking[]>([])
@@ -204,10 +205,16 @@ export function TimelineView({ apartmentFilter, sourceFilter }: Props) {
     return m
   }, [bookings])
 
+  const visibleApartments = useMemo(() => {
+    const needle = search?.trim().toLowerCase() ?? ""
+    if (!needle) return apartments
+    return apartments.filter((a) => a.name.toLowerCase().includes(needle))
+  }, [apartments, search])
+
   const totalContentWidth = APT_COL_W + days.length * DAY_W
   const lastDay = days[days.length - 1]
 
-  if (initialLoaded && apartments.length === 0 && !loading) {
+  if (initialLoaded && visibleApartments.length === 0 && !loading) {
     return (
       <Card className="p-12 text-center text-sm text-muted-foreground">
         Nessuna prenotazione trovata per i filtri attuali.
@@ -273,7 +280,7 @@ export function TimelineView({ apartmentFilter, sourceFilter }: Props) {
           </div>
 
           {/* Body rows */}
-          {apartments.map((apt) => {
+          {visibleApartments.map((apt) => {
             const list = bookingsByApt.get(apt.id) ?? []
             return (
               <div
