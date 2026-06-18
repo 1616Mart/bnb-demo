@@ -6,6 +6,7 @@ import { AccessInfoEditor } from "@/components/access-info-editor"
 import { ApartmentDetailActions } from "@/components/apartment-detail-actions"
 import { IcalList } from "@/components/ical-list"
 import { KitEditor } from "@/components/kit-editor"
+import { LinenLocationsEditor } from "@/components/linen-locations-editor"
 import { Badge } from "@/components/ui/badge"
 import { buttonVariants } from "@/components/ui/button"
 import {
@@ -168,6 +169,7 @@ export default async function ApartmentDetailPage({
           <TabsTrigger value="generale">Generale</TabsTrigger>
           <TabsTrigger value="biancheria">Biancheria</TabsTrigger>
           <TabsTrigger value="accessi">Accessi</TabsTrigger>
+          <TabsTrigger value="posizione-biancheria">Posizione biancheria</TabsTrigger>
           <TabsTrigger value="ical">iCal</TabsTrigger>
           <TabsTrigger value="calendario">Calendario</TabsTrigger>
           <TabsTrigger value="pulizie">Pulizie</TabsTrigger>
@@ -232,6 +234,26 @@ export default async function ApartmentDetailPage({
               <AccessInfoEditor
                 apartmentId={apartment.id}
                 initialAccessInfo={apartment.accessInfo}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="posizione-biancheria">
+          <Card>
+            <CardHeader>
+              <CardTitle>Posizione biancheria</CardTitle>
+              <CardDescription>
+                Dove sta fisicamente la biancheria pulita e dove va lasciata la
+                sporca dentro l&apos;appartamento. Sincronizzato con Airtable e
+                mostrato ai fattorini nel bot Telegram durante /consegne.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <LinenLocationsEditor
+                apartmentId={apartment.id}
+                initialClean={apartment.cleanLinenLocation}
+                initialDirty={apartment.dirtyLinenLocation}
               />
             </CardContent>
           </Card>

@@ -65,6 +65,16 @@ export const ICAL_AIRTABLE_COLUMN: Record<IcalSourceKey, string> = {
   LODGIFY: "ical lodgify",
 }
 
+/**
+ * Colonne Airtable per le posizioni della biancheria. DEVONO esistere sulla
+ * tabella Apartments con questi nomi esatti (tipo Long text) — il write-back
+ * fallisce silenziosamente (via updateApartmentOnAirtable) se mancanti.
+ */
+export const LINEN_LOCATION_AIRTABLE_COLUMN = {
+  clean: "Biancheria Pulita Posizione",
+  dirty: "Biancheria Sporca Posizione",
+} as const
+
 export type ApartmentPayload = {
   name: string
   address: string

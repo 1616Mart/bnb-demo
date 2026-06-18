@@ -377,6 +377,8 @@ async function syncApartments(zoneIds: Map<CanonicalZone, string>) {
 
     const bnbCode = toStr(f['BnB']);
     const cleanerNotes = toStr(f['Note']);
+    const cleanLinenLocation = toStr(f['Biancheria Pulita Posizione']);
+    const dirtyLinenLocation = toStr(f['Biancheria Sporca Posizione']);
     const rawZona = toStr(f['Zona']);
     const canonical = canonicalizeZone(rawZona);
     let zoneId: string | null = null;
@@ -417,6 +419,8 @@ async function syncApartments(zoneIds: Map<CanonicalZone, string>) {
           maxGuests,
           hostId,
           cleanerNotes,
+          cleanLinenLocation,
+          dirtyLinenLocation,
           active: true,
         },
         update: {
@@ -427,6 +431,8 @@ async function syncApartments(zoneIds: Map<CanonicalZone, string>) {
           maxGuests,
           hostId,
           cleanerNotes,
+          cleanLinenLocation,
+          dirtyLinenLocation,
           active: true,
           ...(needsGeocodeReset
             ? {

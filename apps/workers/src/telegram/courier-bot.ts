@@ -129,6 +129,8 @@ async function sendTodayDeliveries(ctx: Context, courierId: string) {
           name: true,
           address: true,
           accessInfo: true,
+          cleanLinenLocation: true,
+          dirtyLinenLocation: true,
           zone: { select: { name: true } },
         },
       },
@@ -166,6 +168,14 @@ async function sendTodayDeliveries(ctx: Context, courierId: string) {
     const access = d.apartment.accessInfo?.trim()
     if (access) {
       lines.push("", "🔑 *ACCESSO:*", escapeMd(access))
+    }
+    const cleanLoc = d.apartment.cleanLinenLocation?.trim()
+    if (cleanLoc) {
+      lines.push("", "🧺 *PULITO:*", escapeMd(cleanLoc))
+    }
+    const dirtyLoc = d.apartment.dirtyLinenLocation?.trim()
+    if (dirtyLoc) {
+      lines.push("", "🧺 *SPORCO:*", escapeMd(dirtyLoc))
     }
     await ctx.reply(lines.join("\n"), {
       parse_mode: "MarkdownV2",
