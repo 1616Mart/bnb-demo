@@ -17,3 +17,7 @@ export function revalidateWarehouse() {
 export function revalidateManagers() {
   revalidatePath("/managers")
 }
+
+export function revalidateCouriers() {
+  revalidatePath("/couriers")
+}

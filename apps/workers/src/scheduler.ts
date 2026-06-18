@@ -10,8 +10,13 @@ import { runTomorrowNotification } from './telegram/tomorrow-notify.js';
 import { createMagazzinoBot } from './telegram/magazzino-bot.js';
 import { createManagerBot } from './telegram/manager-bot.js';
 import { createHostBot } from './telegram/host-bot.js';
+import { createCourierBot } from './telegram/courier-bot.js';
 import { setManagerBot } from './alerts/alert-service.js';
 import { setHostBot } from './telegram/host-notifier.js';
+import {
+  runTomorrowCourierNotification,
+  setCourierBot,
+} from './telegram/courier-notifier.js';
 import {
   generateDeliveriesForTomorrow,
   sendDeliveryListToWarehouses,
@@ -32,6 +37,8 @@ const TELEGRAM_MAGAZZINO_TOKEN = process.env.TELEGRAM_MAGAZZINO_BOT_TOKEN;
 const TELEGRAM_MANAGER_TOKEN = process.env.TELEGRAM_MANAGER_BOT_TOKEN;
 const TELEGRAM_HOST_TOKEN =
   process.env.TELEGRAM_HOST_BOT_TOKEN ?? process.env.HOST_BOT_TOKEN;
+const TELEGRAM_COURIER_TOKEN =
+  process.env.TELEGRAM_COURIER_BOT_TOKEN ?? process.env.COURIER_BOT_TOKEN;
 const STOCK_ALERTS_ENABLED = process.env.STOCK_ALERTS_ENABLED === 'true';
 
 type AirtableSyncLog = {
@@ -348,6 +355,48 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === 'POST' && req.url === '/notify-couriers-tomorrow') {
+    logger.info({ event: 'notify.couriers.tomorrow.http' }, '🔁 Courier tomorrow notification triggered via HTTP');
+    if (!courierBot) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'error', error: 'courier bot non configurato' }));
+      return;
+    }
+    runTomorrowCourierNotification()
+      .then((result) => {
+        logger.info(
+          {
+            event: 'notify.couriers.tomorrow.complete',
+            candidates: result.candidates,
+            notified: result.notified,
+            skippedNoTelegram: result.skippedNoTelegram,
+            warnings: result.warnings.length,
+          },
+          `courier tomorrow notification: notified ${result.notified}/${result.candidates}`,
+        );
+        for (const w of result.warnings.slice(0, 20)) {
+          logger.warn({ event: 'notify.couriers.tomorrow.warn' }, w);
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            status: 'done',
+            candidates: result.candidates,
+            notified: result.notified,
+            skippedNoTelegram: result.skippedNoTelegram,
+            warnings: result.warnings,
+          }),
+        );
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error({ event: 'notify.couriers.tomorrow.error', err: msg }, 'courier tomorrow notification failed');
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: 'error', error: msg }));
+      });
+    return;
+  }
+
   res.writeHead(404);
   res.end();
 });
@@ -371,6 +420,7 @@ let cleanerBot: Bot | null = null;
 let magazzinoBot: Bot | null = null;
 let managerBot: Bot | null = null;
 let hostBot: Bot | null = null;
+let courierBot: Bot | null = null;
 
 async function runStockAlerts(trigger: string) {
   if (!STOCK_ALERTS_ENABLED) {
@@ -589,6 +639,21 @@ if (TELEGRAM_HOST_TOKEN) {
   logger.warn({ event: 'bot.host.skip' }, 'TELEGRAM_HOST_BOT_TOKEN non configurato, host bot disabilitato');
 }
 
+if (TELEGRAM_COURIER_TOKEN) {
+  courierBot = createCourierBot(TELEGRAM_COURIER_TOKEN);
+  setCourierBot(courierBot);
+  courierBot
+    .start({ drop_pending_updates: false, onStart: (info) => {
+      logger.info({ event: 'bot.courier.start', username: info.username }, `Courier bot @${info.username} started`);
+    }})
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error({ event: 'bot.courier.start.error', err: msg }, 'Courier bot failed to start');
+    });
+} else {
+  logger.warn({ event: 'bot.courier.skip' }, 'TELEGRAM_COURIER_BOT_TOKEN non configurato, courier bot disabilitato');
+}
+
 if (process.env.SYNC_ON_STARTUP === 'true') {
   void tickAirtable('startup');
 }
@@ -646,6 +711,16 @@ async function shutdown(signal: string) {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       logger.warn({ event: 'bot.host.stop.error', err: msg }, 'Host bot stop error');
+    }
+  }
+  if (courierBot) {
+    try {
+      setCourierBot(null);
+      await courierBot.stop();
+      logger.info({ event: 'bot.courier.stop' }, 'Courier bot stopped');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn({ event: 'bot.courier.stop.error', err: msg }, 'Courier bot stop error');
     }
   }
 

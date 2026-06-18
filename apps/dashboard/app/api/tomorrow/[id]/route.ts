@@ -6,9 +6,9 @@ import { tomorrowPatchSchema } from "@/lib/schemas/tomorrow"
 
 export async function PATCH(
   request: Request,
-  { params }: { params: Promise<{ cleaningId: string }> },
+  { params }: { params: Promise<{ id: string }> },
 ) {
-  const { cleaningId } = await params
+  const { id } = await params
 
   let body: unknown
   try {
@@ -33,7 +33,7 @@ export async function PATCH(
   }
 
   const existing = await prisma.cleaning.findUnique({
-    where: { id: cleaningId },
+    where: { id: id },
     select: { id: true, scheduledFor: true },
   })
   if (!existing) {
@@ -54,7 +54,7 @@ export async function PATCH(
 
   try {
     const updated = await prisma.cleaning.update({
-      where: { id: cleaningId },
+      where: { id: id },
       data,
       include: {
         cleaner: { select: { name: true } },

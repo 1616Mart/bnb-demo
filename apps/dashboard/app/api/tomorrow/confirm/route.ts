@@ -5,31 +5,98 @@ import { tomorrowRomeWindow } from "@/lib/rome-tz"
 
 const WORKER_TIMEOUT_MS = 30_000
 
+type NotifyOutcome = {
+  ok: boolean
+  notified?: number
+  candidates?: number
+  error?: string
+}
+
+async function callWorker(
+  workerUrl: string,
+  path: string,
+): Promise<NotifyOutcome> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), WORKER_TIMEOUT_MS)
+  try {
+    const res = await fetch(`${workerUrl.replace(/\/$/, "")}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      cache: "no-store",
+    })
+    const body = (await res.json().catch(() => null)) as
+      | {
+          status?: string
+          notified?: number
+          candidates?: number
+          error?: string
+        }
+      | null
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: body?.error ?? `Worker ${res.status}`,
+      }
+    }
+    return {
+      ok: true,
+      notified: body?.notified ?? 0,
+      candidates: body?.candidates ?? 0,
+    }
+  } catch (err) {
+    const isAbort =
+      err instanceof Error &&
+      (err.name === "AbortError" || err.name === "TimeoutError")
+    return {
+      ok: false,
+      error: isAbort ? "Worker timeout" : "Worker offline",
+    }
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 export async function POST() {
   const { start, end } = tomorrowRomeWindow()
 
-  const cleanings = await prisma.cleaning.findMany({
-    where: {
-      scheduledFor: { gte: start, lt: end },
-      status: { in: ["SCHEDULED", "IN_PROGRESS"] },
-    },
-    select: { id: true, cleanerId: true },
-  })
+  const [cleanings, deliveries] = await Promise.all([
+    prisma.cleaning.findMany({
+      where: {
+        scheduledFor: { gte: start, lt: end },
+        status: { in: ["SCHEDULED", "IN_PROGRESS"] },
+      },
+      select: { id: true, cleanerId: true },
+    }),
+    prisma.delivery.findMany({
+      where: {
+        scheduledFor: { gte: start, lt: end },
+        status: { in: ["SCHEDULED", "PROBLEM"] },
+      },
+      select: { id: true, courierId: true },
+    }),
+  ])
 
-  if (cleanings.length === 0) {
+  if (cleanings.length === 0 && deliveries.length === 0) {
     return NextResponse.json(
-      { success: false, error: "Nessuna pulizia in programma per domani" },
+      {
+        success: false,
+        error: "Nessuna pulizia o consegna in programma per domani",
+      },
       { status: 400 },
     )
   }
 
-  const unassigned = cleanings.filter((c) => !c.cleanerId)
-  if (unassigned.length > 0) {
+  const unassignedCleanings = cleanings.filter((c) => !c.cleanerId).length
+  const unassignedDeliveries = deliveries.filter((d) => !d.courierId).length
+  if (unassignedCleanings > 0 || unassignedDeliveries > 0) {
+    const parts: string[] = []
+    if (unassignedCleanings > 0)
+      parts.push(`${unassignedCleanings} pulizie senza cleaner`)
+    if (unassignedDeliveries > 0)
+      parts.push(`${unassignedDeliveries} consegne senza fattorino`)
     return NextResponse.json(
-      {
-        success: false,
-        error: `${unassigned.length} cleaning ancora senza cleaner assegnato`,
-      },
+      { success: false, error: parts.join(", ") },
       { status: 400 },
     )
   }
@@ -42,49 +109,48 @@ export async function POST() {
     )
   }
 
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), WORKER_TIMEOUT_MS)
+  const [cleaningsResult, couriersResult] = await Promise.all([
+    cleanings.length > 0
+      ? callWorker(workerUrl, "/notify-tomorrow")
+      : Promise.resolve<NotifyOutcome | null>(null),
+    deliveries.length > 0
+      ? callWorker(workerUrl, "/notify-couriers-tomorrow")
+      : Promise.resolve<NotifyOutcome | null>(null),
+  ])
 
-  try {
-    const res = await fetch(`${workerUrl.replace(/\/$/, "")}/notify-tomorrow`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      cache: "no-store",
-    })
-    const body = (await res.json().catch(() => null)) as
-      | { status?: string; notified?: number; candidates?: number; error?: string }
-      | null
-
-    if (!res.ok) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: body?.error ?? `Worker ha risposto ${res.status}`,
-        },
-        { status: 502 },
-      )
-    }
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        notified: body?.notified ?? 0,
-        candidates: body?.candidates ?? 0,
-      },
-    })
-  } catch (err) {
-    const isAbort =
-      err instanceof Error &&
-      (err.name === "AbortError" || err.name === "TimeoutError")
-    return NextResponse.json(
-      {
-        success: false,
-        error: isAbort ? "Worker non raggiungibile (timeout)" : "Worker offline",
-      },
-      { status: 503 },
-    )
-  } finally {
-    clearTimeout(timeout)
+  const errors: string[] = []
+  if (cleaningsResult && !cleaningsResult.ok && cleaningsResult.error) {
+    errors.push(`Pulizie: ${cleaningsResult.error}`)
   }
+  if (couriersResult && !couriersResult.ok && couriersResult.error) {
+    errors.push(`Consegne: ${couriersResult.error}`)
+  }
+
+  const anySuccess =
+    (cleaningsResult?.ok ?? false) || (couriersResult?.ok ?? false)
+  if (!anySuccess) {
+    return NextResponse.json(
+      { success: false, error: errors.join(" · ") || "Worker non raggiungibile" },
+      { status: 502 },
+    )
+  }
+
+  return NextResponse.json({
+    success: true,
+    data: {
+      cleanings: cleaningsResult?.ok
+        ? {
+            notified: cleaningsResult.notified ?? 0,
+            candidates: cleaningsResult.candidates ?? 0,
+          }
+        : null,
+      couriers: couriersResult?.ok
+        ? {
+            notified: couriersResult.notified ?? 0,
+            candidates: couriersResult.candidates ?? 0,
+          }
+        : null,
+      partialErrors: errors.length > 0 ? errors : undefined,
+    },
+  })
 }

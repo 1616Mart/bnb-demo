@@ -40,6 +40,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/linen", label: "Biancheria", icon: Package },
   { href: "/warehouse", label: "Magazzino", icon: Warehouse },
   { href: "/deliveries", label: "Consegne", icon: Truck },
+  { href: "/couriers", label: "Fattorini", icon: Truck },
   { href: "/alerts", label: "Alert", icon: Bell },
   { href: "/managers", label: "Manager", icon: UserCog },
   { href: "/hosts", label: "Host", icon: KeyRound },

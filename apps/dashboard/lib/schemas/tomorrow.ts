@@ -29,3 +29,31 @@ export type TomorrowCleaner = {
   hasTelegram: boolean
   zoneIds: string[]
 }
+
+export const tomorrowCourierPatchSchema = z.object({
+  courierId: z.string().min(1).nullable(),
+})
+
+export type TomorrowCourierPatchInput = z.infer<
+  typeof tomorrowCourierPatchSchema
+>
+
+export type TomorrowDelivery = {
+  id: string
+  apartmentId: string
+  apartmentName: string
+  apartmentAddress: string
+  zoneId: string | null
+  zoneName: string | null
+  courierId: string | null
+  courierName: string | null
+  scheduledFor: string
+  time: string
+}
+
+export type TomorrowCourier = {
+  id: string
+  name: string
+  hasTelegram: boolean
+  active: boolean
+}

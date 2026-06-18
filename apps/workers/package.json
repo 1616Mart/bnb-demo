@@ -13,6 +13,7 @@
     "seed-manager": "tsx src/scripts/seed-manager.ts",
     "generate-manager-pins": "tsx src/scripts/generate-manager-pins.ts",
     "generate-host-pins": "tsx src/scripts/generate-host-pins.ts",
+    "seed-couriers": "tsx src/scripts/seed-couriers.ts",
     "import-linen-stock": "tsx src/scripts/import-linen-stock.ts",
     "import-linen-stock-from-airtable": "tsx src/scripts/import-linen-stock-from-airtable.ts",
     "cleanup-zones-test": "tsx src/scripts/cleanup-zones-test.ts",
