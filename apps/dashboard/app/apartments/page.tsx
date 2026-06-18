@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { ListOrdered } from "lucide-react"
+import { ListOrdered, Map as MapIcon } from "lucide-react"
 
 import { ApartmentCreateButton } from "@/components/apartment-create-button"
 import { ApartmentRowActions } from "@/components/apartment-row-actions"
@@ -59,6 +59,13 @@ export default async function ApartmentsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Link
+            href="/map"
+            className={cn(buttonVariants({ variant: "outline" }))}
+          >
+            <MapIcon className="size-4" />
+            Mappa
+          </Link>
           <Link
             href="/apartments/priority"
             className={cn(buttonVariants({ variant: "outline" }))}
