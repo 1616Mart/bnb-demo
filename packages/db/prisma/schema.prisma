@@ -41,11 +41,13 @@ model Apartment {
   cleanings     Cleaning[]
   deliveries    Delivery[]
   stockItems    LinenStock[]
-  cleanerNotes       String?
-  accessInfo         String?
-  cleanLinenLocation String?
-  dirtyLinenLocation String?
-  priority           Int?    @unique
+  cleanerNotes             String?
+  accessInfo               String?
+  cleanLinenLocation       String?
+  dirtyLinenLocation       String?
+  priority                 Int?    @unique
+  requiresInPersonCheckIn  Boolean @default(false)
+  inPersonCheckInNotes     String?
   latitude      Float?
   longitude     Float?
   geocodeStatus GeocodeStatus @default(PENDING)
@@ -143,21 +145,22 @@ enum BookingStatus {
 }
 
 model Booking {
-  id             String        @id @default(cuid())
-  apartmentId    String
-  apartment      Apartment     @relation(fields: [apartmentId], references: [id])
-  externalUid    String        @unique
-  source         String
-  checkIn        DateTime
-  checkOut       DateTime
-  numGuests      Int?
-  status         BookingStatus @default(CONFIRMED)
-  rawSummary     String?
-  rawDescription String?
-  lastModified   DateTime?
-  cleaning       Cleaning?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  id                       String        @id @default(cuid())
+  apartmentId              String
+  apartment                Apartment     @relation(fields: [apartmentId], references: [id])
+  externalUid              String        @unique
+  source                   String
+  checkIn                  DateTime
+  checkOut                 DateTime
+  numGuests                Int?
+  status                   BookingStatus @default(CONFIRMED)
+  rawSummary               String?
+  rawDescription           String?
+  lastModified             DateTime?
+  inPersonCheckInOverride  Boolean?
+  cleaning                 Cleaning?
+  createdAt                DateTime      @default(now())
+  updatedAt                DateTime      @updatedAt
 
   @@unique([apartmentId, source, checkIn, checkOut])
   @@index([apartmentId, checkOut])

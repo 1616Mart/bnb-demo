@@ -4,6 +4,8 @@ import { ArrowLeft } from "lucide-react"
 
 import { AccessInfoEditor } from "@/components/access-info-editor"
 import { ApartmentDetailActions } from "@/components/apartment-detail-actions"
+import { BookingCheckinOverride } from "@/components/booking-checkin-override"
+import { CheckinEditor } from "@/components/checkin-editor"
 import { IcalList } from "@/components/ical-list"
 import { KitEditor } from "@/components/kit-editor"
 import { LinenLocationsEditor } from "@/components/linen-locations-editor"
@@ -170,6 +172,7 @@ export default async function ApartmentDetailPage({
           <TabsTrigger value="biancheria">Biancheria</TabsTrigger>
           <TabsTrigger value="accessi">Accessi</TabsTrigger>
           <TabsTrigger value="posizione-biancheria">Posizione biancheria</TabsTrigger>
+          <TabsTrigger value="checkin-persona">Check-In persona</TabsTrigger>
           <TabsTrigger value="ical">iCal</TabsTrigger>
           <TabsTrigger value="calendario">Calendario</TabsTrigger>
           <TabsTrigger value="pulizie">Pulizie</TabsTrigger>
@@ -255,6 +258,100 @@ export default async function ApartmentDetailPage({
                 initialClean={apartment.cleanLinenLocation}
                 initialDirty={apartment.dirtyLinenLocation}
               />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="checkin-persona" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Default appartamento</CardTitle>
+              <CardDescription>
+                Stabilisce se di norma le prenotazioni in questo apt richiedono
+                un check-in di persona. Le singole prenotazioni qui sotto
+                possono fare override.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <CheckinEditor
+                apartmentId={apartment.id}
+                initialRequires={apartment.requiresInPersonCheckIn}
+                initialNotes={apartment.inPersonCheckInNotes}
+              />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Prenotazioni future</CardTitle>
+              <CardDescription>
+                Override per singola prenotazione confermata. &ldquo;Effettivo&rdquo;
+                = override se valorizzato, altrimenti default apt.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="px-0 pb-0">
+              {(() => {
+                const confirmed = upcomingBookings.filter(
+                  (b) => b.status === "CONFIRMED",
+                )
+                if (confirmed.length === 0) {
+                  return (
+                    <p className="px-6 pb-6 text-sm text-muted-foreground">
+                      Nessuna prenotazione confermata futura.
+                    </p>
+                  )
+                }
+                return (
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-card-muted hover:bg-card-muted">
+                        <TableHead className="px-6">Check-in</TableHead>
+                        <TableHead>Ospite</TableHead>
+                        <TableHead>Override</TableHead>
+                        <TableHead className="px-6">Effettivo</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {confirmed.map((b) => {
+                        const effective =
+                          b.inPersonCheckInOverride ??
+                          apartment.requiresInPersonCheckIn
+                        return (
+                          <TableRow key={b.id} className="border-border">
+                            <TableCell className="px-6 font-medium">
+                              {formatDate(b.checkIn)}
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              {b.rawSummary ?? "—"}
+                              {b.numGuests && b.numGuests > 0 ? (
+                                <span className="ml-2 text-xs opacity-70">
+                                  👤 {b.numGuests}
+                                </span>
+                              ) : null}
+                            </TableCell>
+                            <TableCell>
+                              <BookingCheckinOverride
+                                bookingId={b.id}
+                                apartmentDefault={
+                                  apartment.requiresInPersonCheckIn
+                                }
+                                currentOverride={b.inPersonCheckInOverride}
+                              />
+                            </TableCell>
+                            <TableCell className="px-6">
+                              {effective ? (
+                                <Badge variant="warning">SI persona</Badge>
+                              ) : (
+                                <Badge variant="neutral">NO</Badge>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
+                    </TableBody>
+                  </Table>
+                )
+              })()}
             </CardContent>
           </Card>
         </TabsContent>
