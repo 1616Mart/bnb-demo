@@ -12,6 +12,20 @@ function escapeMd(text: string): string {
   return text.replace(/([_*\[\]()~`>#+=|{}.!\\-])/g, "\\$1")
 }
 
+const ACCESS_PREVIEW_MAX = 80
+
+/**
+ * First paragraph (or first line) of accessInfo, trimmed to ACCESS_PREVIEW_MAX
+ * chars with ellipsis when longer. Returns null for empty / whitespace-only.
+ */
+function summarizeAccessInfo(info: string | null): string | null {
+  if (!info) return null
+  const first = info.split(/\n\s*\n/)[0]?.split("\n")[0]?.trim() ?? ""
+  if (first.length === 0) return null
+  if (first.length <= ACCESS_PREVIEW_MAX) return first
+  return first.slice(0, ACCESS_PREVIEW_MAX - 1).trimEnd() + "…"
+}
+
 const ROME_DATE_FMT = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/Rome",
   year: "numeric",
@@ -86,6 +100,7 @@ export async function runTomorrowCourierNotification(): Promise<CourierNotifyRes
         select: {
           name: true,
           address: true,
+          accessInfo: true,
           zone: { select: { name: true } },
         },
       },
@@ -100,6 +115,7 @@ export async function runTomorrowCourierNotification(): Promise<CourierNotifyRes
       apartment: {
         name: string
         address: string
+        accessInfo: string | null
         zone: { name: string } | null
       }
     }>
@@ -147,6 +163,12 @@ export async function runTomorrowCourierNotification(): Promise<CourierNotifyRes
           `• ${escapeMd(time)} \\- *${escapeMd(it.apartment.name)}*${zone}`,
         )
         lines.push(`  ${escapeMd(it.apartment.address)}`)
+        const accessPreview = summarizeAccessInfo(it.apartment.accessInfo)
+        if (accessPreview) {
+          lines.push(`  🔑 ${escapeMd(accessPreview)}`)
+        } else {
+          lines.push(`  _\\(nessuna info di accesso\\)_`)
+        }
       }
       lines.push("")
       lines.push("Buon lavoro\\! 💪")

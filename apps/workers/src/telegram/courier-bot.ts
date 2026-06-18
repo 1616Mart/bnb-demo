@@ -128,6 +128,7 @@ async function sendTodayDeliveries(ctx: Context, courierId: string) {
         select: {
           name: true,
           address: true,
+          accessInfo: true,
           zone: { select: { name: true } },
         },
       },
@@ -155,11 +156,17 @@ async function sendTodayDeliveries(ctx: Context, courierId: string) {
   )
   for (const d of deliveries.slice(0, MAX_DELIVERIES_PER_MSG)) {
     const time = ROME_TIME_FMT.format(d.scheduledFor)
-    const lines = [
+    const lines: string[] = [
       `🕐 *${escapeMd(time)}* \\- *${escapeMd(d.apartment.name)}*`,
       `📍 ${escapeMd(d.apartment.address)}`,
-      d.apartment.zone ? `🗺️ ${escapeMd(d.apartment.zone.name)}` : "",
-    ].filter(Boolean)
+    ]
+    if (d.apartment.zone) {
+      lines.push(`🗺️ ${escapeMd(d.apartment.zone.name)}`)
+    }
+    const access = d.apartment.accessInfo?.trim()
+    if (access) {
+      lines.push("", "🔑 *ACCESSO:*", escapeMd(access))
+    }
     await ctx.reply(lines.join("\n"), {
       parse_mode: "MarkdownV2",
       reply_markup: deliveryKeyboard(d.id),

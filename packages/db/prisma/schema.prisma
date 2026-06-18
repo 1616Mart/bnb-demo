@@ -42,6 +42,7 @@ model Apartment {
   deliveries    Delivery[]
   stockItems    LinenStock[]
   cleanerNotes  String?
+  accessInfo    String?
   latitude      Float?
   longitude     Float?
   geocodeStatus GeocodeStatus @default(PENDING)

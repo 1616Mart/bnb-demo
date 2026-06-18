@@ -2,6 +2,7 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 
+import { AccessInfoEditor } from "@/components/access-info-editor"
 import { ApartmentDetailActions } from "@/components/apartment-detail-actions"
 import { IcalList } from "@/components/ical-list"
 import { KitEditor } from "@/components/kit-editor"
@@ -166,6 +167,7 @@ export default async function ApartmentDetailPage({
         <TabsList>
           <TabsTrigger value="generale">Generale</TabsTrigger>
           <TabsTrigger value="biancheria">Biancheria</TabsTrigger>
+          <TabsTrigger value="accessi">Accessi</TabsTrigger>
           <TabsTrigger value="ical">iCal</TabsTrigger>
           <TabsTrigger value="calendario">Calendario</TabsTrigger>
           <TabsTrigger value="pulizie">Pulizie</TabsTrigger>
@@ -212,6 +214,25 @@ export default async function ApartmentDetailPage({
             </CardHeader>
             <CardContent>
               <KitEditor apartmentId={apartment.id} initialKit={kitBaseline} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="accessi">
+          <Card>
+            <CardHeader>
+              <CardTitle>Accessi</CardTitle>
+              <CardDescription>
+                Istruzioni libere su come accedere all&apos;appartamento
+                (codici keypad, posizione chiavi, ascensore…). Vengono mostrate
+                ai fattorini nel bot Telegram durante /consegne.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <AccessInfoEditor
+                apartmentId={apartment.id}
+                initialAccessInfo={apartment.accessInfo}
+              />
             </CardContent>
           </Card>
         </TabsContent>
