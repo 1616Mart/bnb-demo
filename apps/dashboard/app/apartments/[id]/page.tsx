@@ -2,10 +2,9 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 
-import type { LinenType } from "@prisma/client"
-
 import { ApartmentDetailActions } from "@/components/apartment-detail-actions"
 import { IcalList } from "@/components/ical-list"
+import { KitEditor } from "@/components/kit-editor"
 import { Badge } from "@/components/ui/badge"
 import { buttonVariants } from "@/components/ui/button"
 import {
@@ -39,40 +38,9 @@ import type {
   IcalSource as IcalSourceEnum,
   SerializedIcalUrl,
 } from "@/lib/schemas/ical-url"
+import { buildKitBaseline } from "@/lib/schemas/kit"
 
 export const dynamic = "force-dynamic"
-
-const LINEN_LABELS: Record<LinenType, string> = {
-  LENZUOLO_SINGOLO: "Lenzuolo singolo",
-  LENZUOLO_MATRIMONIALE: "Lenzuolo matrimoniale",
-  LENZUOLO_FRANCESE: "Lenzuolo francese",
-  FEDERA: "Federa",
-  COPRIPIUMINO_SINGOLO: "Copripiumino singolo",
-  COPRIPIUMINO_MATRIMONIALE: "Copripiumino matrimoniale",
-  ASCIUGAMANO_DOCCIA: "Asciugamano doccia",
-  ASCIUGAMANO_VISO: "Asciugamano viso",
-  ASCIUGAMANO_VISO_PICCOLO: "Asciugamano viso piccolo",
-  ASCIUGAMANO_BIDET: "Asciugamano bidet",
-  SCENDIBAGNO: "Scendibagno",
-  TORCIONE_CUCINA: "Torcione cucina",
-  CARTA_IGIENICA: "Carta igienica",
-}
-
-const LINEN_ORDER: LinenType[] = [
-  "LENZUOLO_MATRIMONIALE",
-  "LENZUOLO_FRANCESE",
-  "LENZUOLO_SINGOLO",
-  "FEDERA",
-  "COPRIPIUMINO_MATRIMONIALE",
-  "COPRIPIUMINO_SINGOLO",
-  "ASCIUGAMANO_DOCCIA",
-  "ASCIUGAMANO_VISO",
-  "ASCIUGAMANO_VISO_PICCOLO",
-  "ASCIUGAMANO_BIDET",
-  "SCENDIBAGNO",
-  "TORCIONE_CUCINA",
-  "CARTA_IGIENICA",
-]
 
 export default async function ApartmentDetailPage({
   params,
@@ -90,7 +58,6 @@ export default async function ApartmentDetailPage({
           host: true,
           zone: true,
           kit: true,
-          stockItems: true,
           icalUrls: true,
         },
       }),
@@ -123,10 +90,7 @@ export default async function ApartmentDetailPage({
     notFound()
   }
 
-  const kitByType = new Map(apartment.kit.map((k) => [k.linenType, k.quantity]))
-  const stockByType = new Map(
-    apartment.stockItems.map((s) => [s.linenType, s.quantity]),
-  )
+  const kitBaseline = buildKitBaseline(apartment.kit)
 
   const serializedIcals: SerializedIcalUrl[] = apartment.icalUrls.map((feed) => ({
     id: feed.id,
@@ -241,42 +205,13 @@ export default async function ApartmentDetailPage({
           <Card>
             <CardHeader>
               <CardTitle>Kit biancheria</CardTitle>
-              <CardDescription>Kit standard vs stock attuale</CardDescription>
+              <CardDescription>
+                Quantità standard per ogni voce. Imposta 0 per rimuovere una
+                voce dal kit (non verrà mostrata al cleaner).
+              </CardDescription>
             </CardHeader>
-            <CardContent className="px-0 pb-0">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-card-muted hover:bg-card-muted">
-                    <TableHead className="px-6">Tipo</TableHead>
-                    <TableHead className="text-right">Kit standard</TableHead>
-                    <TableHead className="px-6 text-right">
-                      Stock attuale
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {LINEN_ORDER.map((type) => {
-                    const kit = kitByType.get(type) ?? 0
-                    const stock = stockByType.get(type) ?? 0
-                    const muted = kit === 0 && stock === 0
-                    return (
-                      <TableRow
-                        key={type}
-                        className={cn(
-                          "border-border",
-                          muted && "text-muted-foreground",
-                        )}
-                      >
-                        <TableCell className="px-6 font-medium">
-                          {LINEN_LABELS[type]}
-                        </TableCell>
-                        <TableCell className="text-right">{kit}</TableCell>
-                        <TableCell className="px-6 text-right">{stock}</TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
+            <CardContent>
+              <KitEditor apartmentId={apartment.id} initialKit={kitBaseline} />
             </CardContent>
           </Card>
         </TabsContent>
