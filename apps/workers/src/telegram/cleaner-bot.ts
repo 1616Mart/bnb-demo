@@ -217,6 +217,65 @@ function escapeMd(text: string): string {
   return text.replace(/([_*\[\]()~`>#+=|{}.!\\-])/g, "\\$1")
 }
 
+export type TomorrowCleaningInput = {
+  scheduledFor: Date
+  apartment: { name: string; address: string }
+}
+
+const TOMORROW_TIME_FMT = new Intl.DateTimeFormat("it-IT", {
+  timeZone: "Europe/Rome",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+})
+
+const TOMORROW_DATE_FMT = new Intl.DateTimeFormat("it-IT", {
+  timeZone: "Europe/Rome",
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+})
+
+/**
+ * Invia a un cleaner il riepilogo delle pulizie di DOMANI con orari assegnati
+ * dal manager via dashboard. Le cleaning vanno passate pre-caricate (la
+ * dashboard ha già la query).
+ */
+export async function sendTomorrowSchedule(
+  bot: Bot,
+  cleaner: Pick<Cleaner, "id" | "name" | "telegramChatId">,
+  cleanings: TomorrowCleaningInput[],
+): Promise<{ sent: number; error?: string }> {
+  if (!cleaner.telegramChatId) return { sent: 0, error: "no telegram" }
+  if (cleanings.length === 0) return { sent: 0 }
+  const sorted = [...cleanings].sort(
+    (a, b) => a.scheduledFor.getTime() - b.scheduledFor.getTime(),
+  )
+  const dateLabel = TOMORROW_DATE_FMT.format(sorted[0].scheduledFor)
+  const lines = [
+    `🧹 Buongiorno ${escapeMd(cleaner.name)}\\!`,
+    "",
+    `Ecco le tue pulizie di DOMANI \\(${escapeMd(dateLabel)}\\):`,
+    "",
+  ]
+  for (const c of sorted) {
+    const time = TOMORROW_TIME_FMT.format(c.scheduledFor)
+    lines.push(
+      `• ${escapeMd(time)} \\- ${escapeMd(c.apartment.address)} \\(${escapeMd(c.apartment.name)}\\)`,
+    )
+  }
+  lines.push("", "Buon lavoro\\! 💪")
+  try {
+    await bot.api.sendMessage(cleaner.telegramChatId, lines.join("\n"), {
+      parse_mode: "MarkdownV2",
+    })
+    return { sent: cleanings.length }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return { sent: 0, error: msg }
+  }
+}
+
 /**
  * Invia a un cleaner la lista delle pulizie di oggi.
  * Esportata per essere chiamata dalla notifica mattutina.

@@ -23,16 +23,16 @@ model Host {
 }
 
 model Apartment {
-  id            String         @id @default(cuid())
-  airtableId    String?        @unique
+  id            String        @id @default(cuid())
+  airtableId    String?       @unique
   name          String
   address       String
   bnbCode       String?
   zoneId        String?
-  zone          Zone?          @relation(fields: [zoneId], references: [id])
-  maxGuests     Int            @default(2)
+  zone          Zone?         @relation(fields: [zoneId], references: [id])
+  maxGuests     Int           @default(2)
   hostId        String
-  host          Host           @relation(fields: [hostId], references: [id])
+  host          Host          @relation(fields: [hostId], references: [id])
   icalUrls      IcalUrl[]
   kit           KitItem[]
   bookings      Booking[]
@@ -42,10 +42,10 @@ model Apartment {
   cleanerNotes  String?
   latitude      Float?
   longitude     Float?
-  geocodeStatus GeocodeStatus  @default(PENDING)
-  active        Boolean        @default(true)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  geocodeStatus GeocodeStatus @default(PENDING)
+  active        Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
 
   @@index([hostId])
   @@index([zoneId])

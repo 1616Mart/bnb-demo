@@ -6,6 +6,7 @@ import { runSync, prisma, type SyncResult } from './airtable-sync.js';
 import { runIcalSync, type IcalSyncResult } from './ical-sync.js';
 import { assignDailyCleanings } from './telegram/assign-cleanings.js';
 import { createCleanerBot, sendTodayCleaningsForCleaner } from './telegram/cleaner-bot.js';
+import { runTomorrowNotification } from './telegram/tomorrow-notify.js';
 import { createMagazzinoBot } from './telegram/magazzino-bot.js';
 import { createManagerBot } from './telegram/manager-bot.js';
 import { setManagerBot } from './alerts/alert-service.js';
@@ -297,6 +298,49 @@ const server = http.createServer((req, res) => {
     void runDeliveryReport('manual');
     res.writeHead(202, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ status: 'started' }));
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/notify-tomorrow') {
+    logger.info({ event: 'notify.tomorrow.http' }, '🔁 Tomorrow notification triggered via HTTP');
+    if (!cleanerBot) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'error', error: 'cleaner bot non configurato' }));
+      return;
+    }
+    const bot = cleanerBot;
+    runTomorrowNotification(bot)
+      .then((result) => {
+        logger.info(
+          {
+            event: 'notify.tomorrow.complete',
+            candidates: result.candidates,
+            notified: result.notified,
+            skippedNoTelegram: result.skippedNoTelegram,
+            warnings: result.warnings.length,
+          },
+          `tomorrow notification: notified ${result.notified}/${result.candidates}`,
+        );
+        for (const w of result.warnings.slice(0, 20)) {
+          logger.warn({ event: 'notify.tomorrow.warn' }, w);
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            status: 'done',
+            candidates: result.candidates,
+            notified: result.notified,
+            skippedNoTelegram: result.skippedNoTelegram,
+            warnings: result.warnings,
+          }),
+        );
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error({ event: 'notify.tomorrow.error', err: msg }, 'tomorrow notification failed');
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: 'error', error: msg }));
+      });
     return;
   }
 
