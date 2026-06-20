@@ -314,17 +314,21 @@ export function TimelineView({ apartmentFilter, sourceFilter, search }: Props) {
                   {list.map((b) => {
                     const ci = startOfDay(new Date(b.checkIn))
                     const co = startOfDay(new Date(b.checkOut))
-                    const lastNightDate = addDays(co, -1)
-                    if (lastNightDate < today) return null
+                    if (co <= today) return null
                     if (ci > lastDay) return null
                     const startOffset = diffDays(today, ci)
-                    const endOffset = diffDays(today, lastNightDate)
+                    const endOffset = diffDays(today, co)
                     const clippedStart = startOffset < 0
                     const clippedEnd = endOffset > days.length - 1
                     const fromCol = Math.max(0, startOffset)
                     const toCol = Math.min(days.length - 1, endOffset)
-                    const left = fromCol * DAY_W + 2
-                    const width = (toCol - fromCol + 1) * DAY_W - 4
+                    // Intersezione: card parte a metà del giorno check-in e termina a metà del giorno check-out
+                    // Booking di 1 notte (es. ci=27, co=28): width = 1*DAY_W (metà 27 → metà 28)
+                    // Bordi clipped (visible fuori range): partono/terminano a 0 o larghezza piena
+                    const left = clippedStart ? 0 : fromCol * DAY_W + DAY_W / 2
+                    const width = clippedEnd
+                      ? (toCol - fromCol) * DAY_W + DAY_W / 2 + (clippedStart ? DAY_W / 2 : 0)
+                      : (toCol - fromCol) * DAY_W - (clippedStart ? 0 : 0)
                     const col = sourceColor(b.source)
                     const guest = `${formatDateShort(new Date(b.checkIn))} → ${formatDateShort(new Date(b.checkOut))}`
                     return (
