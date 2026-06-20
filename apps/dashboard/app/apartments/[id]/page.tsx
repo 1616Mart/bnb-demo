@@ -62,6 +62,7 @@ export default async function ApartmentDetailPage({
           host: true,
           zone: true,
           kit: true,
+          customLinenItems: { orderBy: { name: "asc" } },
           icalUrls: true,
         },
       }),
@@ -95,6 +96,11 @@ export default async function ApartmentDetailPage({
   }
 
   const kitBaseline = buildKitBaseline(apartment.kit)
+  const customLinenBaseline = apartment.customLinenItems.map((c) => ({
+    id: c.id,
+    name: c.name,
+    quantity: c.quantity,
+  }))
 
   const serializedIcals: SerializedIcalUrl[] = apartment.icalUrls.map((feed) => ({
     id: feed.id,
@@ -218,7 +224,11 @@ export default async function ApartmentDetailPage({
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <KitEditor apartmentId={apartment.id} initialKit={kitBaseline} />
+              <KitEditor
+                apartmentId={apartment.id}
+                initialKit={kitBaseline}
+                initialCustom={customLinenBaseline}
+              />
             </CardContent>
           </Card>
         </TabsContent>

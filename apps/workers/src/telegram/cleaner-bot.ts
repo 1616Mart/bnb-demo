@@ -46,10 +46,43 @@ const LINEN_LABEL_FULL: Record<LinenType, string> = {
 }
 
 type LinenSessionItem = {
-  linenType: LinenType
+  /** Enum type for standard kit voci, or null for custom voci. */
+  linenType: LinenType | null
+  /** Stable identity used in callback data + lookups (enum value or `c:<id>`). */
+  key: string
+  shortLabel: string
+  fullLabel: string
   standard: number
   qtyIn: number
   qtyOut: number
+}
+
+function kitSessionItem(linenType: LinenType, standard: number): LinenSessionItem {
+  return {
+    linenType,
+    key: linenType,
+    shortLabel: LINEN_SHORT[linenType],
+    fullLabel: LINEN_LABEL_FULL[linenType],
+    standard,
+    qtyIn: 0,
+    qtyOut: 0,
+  }
+}
+
+function customSessionItem(
+  id: string,
+  name: string,
+  quantity: number,
+): LinenSessionItem {
+  return {
+    linenType: null,
+    key: `c:${id}`,
+    shortLabel: name,
+    fullLabel: name,
+    standard: quantity,
+    qtyIn: 0,
+    qtyOut: 0,
+  }
 }
 
 type LinenSessionMode = "complete" | "edit"
@@ -557,7 +590,7 @@ export function createCleanerBot(token: string): Bot {
       where: { id: cleaningId },
       include: {
         apartment: {
-          select: { id: true, name: true, kit: true },
+          select: { id: true, name: true, kit: true, customLinenItems: true },
         },
       },
     })
@@ -571,7 +604,10 @@ export function createCleanerBot(token: string): Bot {
     }
 
     const kitItems = cleaning.apartment.kit.filter((k) => k.quantity > 0)
-    if (kitItems.length === 0) {
+    const customItems = cleaning.apartment.customLinenItems.filter(
+      (c) => c.quantity > 0,
+    )
+    if (kitItems.length === 0 && customItems.length === 0) {
       // niente kit configurato: completa subito + photo prompt
       if (!DEMO_MODE) {
         await prisma.cleaning.update({
@@ -594,16 +630,10 @@ export function createCleanerBot(token: string): Bot {
       return
     }
 
-    const items: LinenSessionItem[] = kitItems
-      .map((k) => ({
-        linenType: k.linenType,
-        standard: k.quantity,
-        qtyIn: 0,
-        qtyOut: 0,
-      }))
-      .sort((a, b) =>
-        LINEN_SHORT[a.linenType].localeCompare(LINEN_SHORT[b.linenType]),
-      )
+    const items: LinenSessionItem[] = [
+      ...kitItems.map((k) => kitSessionItem(k.linenType, k.quantity)),
+      ...customItems.map((c) => customSessionItem(c.id, c.name, c.quantity)),
+    ].sort((a, b) => a.shortLabel.localeCompare(b.shortLabel))
 
     const session: LinenSession = {
       cleaningId,
@@ -630,7 +660,7 @@ export function createCleanerBot(token: string): Bot {
   bot.callbackQuery(/^ln:(in|out):(inc|dec):(.+)$/, async (ctx) => {
     const direction = ctx.match[1] as "in" | "out"
     const action = ctx.match[2] as "inc" | "dec"
-    const linenType = ctx.match[3] as LinenType
+    const itemKey = ctx.match[3]
     const chatId = ctx.chat?.id.toString()
     if (!chatId) {
       await ctx.answerCallbackQuery()
@@ -641,7 +671,7 @@ export function createCleanerBot(token: string): Bot {
       await ctx.answerCallbackQuery({ text: "Sessione scaduta" })
       return
     }
-    const item = session.items.find((i) => i.linenType === linenType)
+    const item = session.items.find((i) => i.key === itemKey)
     if (!item) {
       await ctx.answerCallbackQuery()
       return
@@ -714,6 +744,13 @@ export function createCleanerBot(token: string): Bot {
     const totalIn = movements.reduce((acc, m) => acc + m.qtyIn, 0)
     const totalOut = movements.reduce((acc, m) => acc + m.qtyOut, 0)
 
+    // Custom voci (linenType null) are shown/counted but not persisted to
+    // LinenMovement/LinenStock — those tables are keyed on the LinenType enum.
+    const persistable = movements.filter(
+      (m): m is LinenSessionItem & { linenType: LinenType } =>
+        m.linenType !== null,
+    )
+
     const isEdit = session.mode === "edit"
 
     if (!DEMO_MODE) {
@@ -752,7 +789,7 @@ export function createCleanerBot(token: string): Bot {
           )
         }
 
-        for (const m of movements) {
+        for (const m of persistable) {
           ops.push(
             prisma.linenMovement.create({
               data: {
@@ -764,7 +801,7 @@ export function createCleanerBot(token: string): Bot {
             }),
           )
         }
-        for (const m of movements) {
+        for (const m of persistable) {
           ops.push(
             prisma.linenStock.upsert({
               where: {
@@ -833,13 +870,13 @@ export function createCleanerBot(token: string): Bot {
         .filter((i) => i.qtyOut < i.standard)
         .map((i) => ({
           linenType: i.linenType,
+          label: i.fullLabel,
           expected: i.standard,
           actual: i.qtyOut,
         }))
       if (anomalies.length > 0) {
         const lines = anomalies.map(
-          (a) =>
-            `- ${LINEN_LABEL_FULL[a.linenType]}: ${a.actual}/${a.expected}`,
+          (a) => `- ${a.label}: ${a.actual}/${a.expected}`,
         )
         await createAlert({
           type: AlertType.LINEN_ANOMALY,
@@ -937,17 +974,13 @@ export function createCleanerBot(token: string): Bot {
     const items: LinenSessionItem[] = Array.from(allTypes)
       .map((t) => {
         const mv = movementsByType.get(t)
-        return {
-          linenType: t,
-          standard: kitByType.get(t) ?? 0,
-          qtyIn: mv?.qtyIn ?? 0,
-          qtyOut: mv?.qtyOut ?? 0,
-        }
+        const item = kitSessionItem(t, kitByType.get(t) ?? 0)
+        item.qtyIn = mv?.qtyIn ?? 0
+        item.qtyOut = mv?.qtyOut ?? 0
+        return item
       })
       .filter((i) => i.standard > 0 || i.qtyIn > 0 || i.qtyOut > 0)
-      .sort((a, b) =>
-        LINEN_SHORT[a.linenType].localeCompare(LINEN_SHORT[b.linenType]),
-      )
+      .sort((a, b) => a.shortLabel.localeCompare(b.shortLabel))
 
     if (items.length === 0) {
       await ctx.answerCallbackQuery({ text: "Niente da modificare" })
@@ -1215,12 +1248,10 @@ function buildLinenRecap(
   }
   lines.push(`✅ *Pulizia salvata — ${escapeMd(session.apartmentName)}*`, "")
   if (items.length > 0) {
-    const maxLabel = Math.max(
-      ...items.map((it) => LINEN_SHORT[it.linenType].length),
-    )
+    const maxLabel = Math.max(...items.map((it) => it.shortLabel.length))
     lines.push("```")
     for (const it of items) {
-      const label = LINEN_SHORT[it.linenType].padEnd(maxLabel)
+      const label = it.shortLabel.padEnd(maxLabel)
       lines.push(
         `${label}  +${it.qtyIn} ${pluralizePulito(it.qtyIn)} / -${it.qtyOut} ${pluralizeSporco(it.qtyOut)}`,
       )
@@ -1252,7 +1283,7 @@ function buildLinenMessage(session: LinenSession, phase: LinenPhase): string {
     ]
     for (const it of session.items) {
       lines.push(
-        `${escapeMd(LINEN_LABEL_FULL[it.linenType])} \\(std ${it.standard}\\): ${it.qtyIn}`,
+        `${escapeMd(it.fullLabel)} \\(std ${it.standard}\\): ${it.qtyIn}`,
       )
     }
     return lines.join("\n")
@@ -1262,9 +1293,7 @@ function buildLinenMessage(session: LinenSession, phase: LinenPhase): string {
     "",
   ]
   for (const it of session.items) {
-    lines.push(
-      `${escapeMd(LINEN_LABEL_FULL[it.linenType])}: ${it.qtyOut}`,
-    )
+    lines.push(`${escapeMd(it.fullLabel)}: ${it.qtyOut}`)
   }
   return lines.join("\n")
 }
@@ -1276,11 +1305,10 @@ function buildLinenKeyboard(
   const kb = new InlineKeyboard()
   if (phase === "clean") {
     for (const it of session.items) {
-      const shortLabel = LINEN_SHORT[it.linenType]
       kb
-        .text(`${shortLabel} P:${it.qtyIn}`, "ln:noop")
-        .text("−", `ln:in:dec:${it.linenType}`)
-        .text("+", `ln:in:inc:${it.linenType}`)
+        .text(`${it.shortLabel} P:${it.qtyIn}`, "ln:noop")
+        .text("−", `ln:in:dec:${it.key}`)
+        .text("+", `ln:in:inc:${it.key}`)
         .row()
     }
     kb.text("➡️ Avanti agli sporchi", `ln:phase:d:${session.cleaningId}`).row()
@@ -1288,11 +1316,10 @@ function buildLinenKeyboard(
     return kb
   }
   for (const it of session.items) {
-    const shortLabel = LINEN_SHORT[it.linenType]
     kb
-      .text(`${shortLabel} S:${it.qtyOut}`, "ln:noop")
-      .text("−", `ln:out:dec:${it.linenType}`)
-      .text("+", `ln:out:inc:${it.linenType}`)
+      .text(`${it.shortLabel} S:${it.qtyOut}`, "ln:noop")
+      .text("−", `ln:out:dec:${it.key}`)
+      .text("+", `ln:out:inc:${it.key}`)
       .row()
   }
   kb.text("⬅️ Torna ai puliti", `ln:phase:c:${session.cleaningId}`).row()

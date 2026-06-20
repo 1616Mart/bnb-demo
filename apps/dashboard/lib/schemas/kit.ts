@@ -51,6 +51,30 @@ export const kitUpdateSchema = z.object({
 export type KitItemValue = z.infer<typeof kitItemSchema>
 export type KitFormValues = z.infer<typeof kitUpdateSchema>
 
+// === Voci biancheria custom (non enum) ===
+
+export const customLinenItemSchema = z.object({
+  name: z.string().trim().min(1).max(50),
+  quantity: z.number().int().min(0).max(99),
+})
+
+export const customLinenUpdateSchema = z.object({
+  items: z.array(customLinenItemSchema).max(50),
+})
+
+export const customLinenPatchSchema = z.object({
+  quantity: z.number().int().min(0).max(99),
+})
+
+export type CustomLinenItemValue = z.infer<typeof customLinenItemSchema>
+
+/** A persisted custom linen row sent to the editor. */
+export type SerializedCustomLinenItem = {
+  id: string
+  name: string
+  quantity: number
+}
+
 /** A row of the editor — always all 13 voci, missing rows pre-filled with 0. */
 export type SerializedKitItem = {
   linenType: LinenType

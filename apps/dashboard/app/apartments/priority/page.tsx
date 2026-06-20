@@ -18,6 +18,7 @@ export default async function ApartmentsPriorityPage() {
       address: true,
       priority: true,
       zone: { select: { id: true, name: true } },
+      host: { select: { name: true } },
     },
   })
 
@@ -45,6 +46,7 @@ export default async function ApartmentsPriorityPage() {
           name: a.name,
           address: a.address,
           zoneName: a.zone?.name ?? null,
+          host: a.host ? { name: a.host.name } : null,
         }))}
       />
     </div>

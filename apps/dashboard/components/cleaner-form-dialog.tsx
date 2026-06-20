@@ -79,7 +79,7 @@ export function CleanerFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+      <DialogContent className="max-h-[90vh] max-w-7xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {mode === "create" ? "Nuovo cleaner" : "Modifica cleaner"}

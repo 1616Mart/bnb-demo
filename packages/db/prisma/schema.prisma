@@ -37,6 +37,7 @@ model Apartment {
   host          Host          @relation(fields: [hostId], references: [id])
   icalUrls      IcalUrl[]
   kit           KitItem[]
+  customLinenItems CustomLinenItem[]
   bookings      Booking[]
   cleanings     Cleaning[]
   deliveries    Delivery[]
@@ -135,6 +136,17 @@ model LinenStock {
   updatedAt   DateTime  @updatedAt
 
   @@unique([apartmentId, linenType])
+}
+
+model CustomLinenItem {
+  id          String    @id @default(cuid())
+  apartmentId String
+  apartment   Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  name        String // es. "Piumone invernale", "Coperta plaid"
+  quantity    Int
+  createdAt   DateTime  @default(now())
+
+  @@unique([apartmentId, name])
 }
 
 // === PRENOTAZIONI E PULIZIE ===

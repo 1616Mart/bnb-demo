@@ -75,7 +75,7 @@ export function CourierFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>
             {mode === "create" ? "Nuovo fattorino" : "Modifica fattorino"}

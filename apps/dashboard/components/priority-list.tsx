@@ -30,6 +30,7 @@ export type PriorityItem = {
   name: string
   address: string
   zoneName: string | null
+  host: { name: string } | null
 }
 
 type Props = {
@@ -204,6 +205,11 @@ function SortableRow({
           {item.address}
           {item.zoneName ? ` · ${item.zoneName}` : ""}
         </div>
+        {item.host ? (
+          <div className="truncate text-xs text-muted-foreground/70">
+            🏠 {item.host.name}
+          </div>
+        ) : null}
       </div>
     </li>
   )
