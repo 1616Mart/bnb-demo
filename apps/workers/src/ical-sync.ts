@@ -2,6 +2,7 @@ import { BookingStatus, CleaningStatus, type IcalSource } from "@bnb-ops/db"
 
 import { prisma } from "./airtable-sync.js"
 import { fetchIcal, IcalFetchError, type RawIcalEvent } from "./ical-parser.js"
+import { isBlockEvent } from "./lib/block-patterns.js"
 
 const MAX_CONCURRENT_FEEDS = 5
 
@@ -49,8 +50,13 @@ async function processFeed(job: FeedJob, warnings: string[]): Promise<FeedStats>
   const now = new Date()
 
   for (const ev of events) {
+    // Blocks / owner-use / maintenance events must NOT become real bookings
+    // (they would spawn fake cleanings). Treat them like cancellations.
+    const isBlock = isBlockEvent(ev.summary, ev.description)
     const targetStatus: BookingStatus =
-      ev.status === "CANCELLED" ? BookingStatus.CANCELLED : BookingStatus.CONFIRMED
+      ev.status === "CANCELLED" || isBlock
+        ? BookingStatus.CANCELLED
+        : BookingStatus.CONFIRMED
 
     try {
       await prisma.booking.upsert({
