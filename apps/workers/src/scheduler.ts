@@ -407,13 +407,13 @@ server.listen(HEALTH_PORT, () => {
 
 const airtableTask = cron.schedule(SYNC_SCHEDULE, () => {
   void tickAirtable('cron');
-});
-logger.info({ event: 'scheduler.start', schedule: SYNC_SCHEDULE }, `Airtable scheduler armed with "${SYNC_SCHEDULE}"`);
+}, { timezone: 'Europe/Rome' });
+logger.info({ event: 'scheduler.start', schedule: SYNC_SCHEDULE, timezone: 'Europe/Rome' }, `Airtable scheduler armed with "${SYNC_SCHEDULE}" (Europe/Rome)`);
 
 const icalTask = cron.schedule(ICAL_SCHEDULE, () => {
   void tickIcal('cron');
-});
-logger.info({ event: 'scheduler.ical.start', schedule: ICAL_SCHEDULE }, `iCal scheduler armed with "${ICAL_SCHEDULE}"`);
+}, { timezone: 'Europe/Rome' });
+logger.info({ event: 'scheduler.ical.start', schedule: ICAL_SCHEDULE, timezone: 'Europe/Rome' }, `iCal scheduler armed with "${ICAL_SCHEDULE}" (Europe/Rome)`);
 
 // === Telegram bots ===
 let cleanerBot: Bot | null = null;
@@ -567,18 +567,18 @@ async function runMorningNotification() {
 
 const morningTask = cron.schedule(MORNING_NOTIFICATION_SCHEDULE, () => {
   void runMorningNotification();
-});
+}, { timezone: 'Europe/Rome' });
 logger.info(
-  { event: 'scheduler.morning.start', schedule: MORNING_NOTIFICATION_SCHEDULE },
-  `Morning notification cron armed with "${MORNING_NOTIFICATION_SCHEDULE}"`,
+  { event: 'scheduler.morning.start', schedule: MORNING_NOTIFICATION_SCHEDULE, timezone: 'Europe/Rome' },
+  `Morning notification cron armed with "${MORNING_NOTIFICATION_SCHEDULE}" (Europe/Rome)`,
 );
 
 const afternoonTask = cron.schedule(AFTERNOON_NOTIFICATION_SCHEDULE, () => {
   void runAfternoonNotification();
-});
+}, { timezone: 'Europe/Rome' });
 logger.info(
-  { event: 'scheduler.afternoon.start', schedule: AFTERNOON_NOTIFICATION_SCHEDULE },
-  `Afternoon notification cron armed with "${AFTERNOON_NOTIFICATION_SCHEDULE}"`,
+  { event: 'scheduler.afternoon.start', schedule: AFTERNOON_NOTIFICATION_SCHEDULE, timezone: 'Europe/Rome' },
+  `Afternoon notification cron armed with "${AFTERNOON_NOTIFICATION_SCHEDULE}" (Europe/Rome)`,
 );
 
 if (TELEGRAM_CLEANER_TOKEN) {
