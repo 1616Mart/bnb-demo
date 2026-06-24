@@ -87,16 +87,17 @@ export async function POST() {
     )
   }
 
-  const unassignedCleanings = cleanings.filter((c) => !c.cleanerId).length
-  const unassignedDeliveries = deliveries.filter((d) => !d.courierId).length
-  if (unassignedCleanings > 0 || unassignedDeliveries > 0) {
-    const parts: string[] = []
-    if (unassignedCleanings > 0)
-      parts.push(`${unassignedCleanings} pulizie senza cleaner`)
-    if (unassignedDeliveries > 0)
-      parts.push(`${unassignedDeliveries} consegne senza fattorino`)
+  // Assegnazione parziale consentita: si invia solo a chi è già assegnato.
+  // Le cleaning/consegne ancora senza cleaner/fattorino NON bloccano l'invio,
+  // restano in attesa di un secondo round.
+  const assignedCleanings = cleanings.filter((c) => c.cleanerId).length
+  const assignedDeliveries = deliveries.filter((d) => d.courierId).length
+  if (assignedCleanings === 0 && assignedDeliveries === 0) {
     return NextResponse.json(
-      { success: false, error: parts.join(", ") },
+      {
+        success: false,
+        error: "Assegna almeno un cleaner o un fattorino prima di inviare",
+      },
       { status: 400 },
     )
   }
@@ -109,11 +110,14 @@ export async function POST() {
     )
   }
 
+  // Chiama il worker solo per la categoria con almeno un assegnato. Il worker
+  // filtra a sua volta per cleanerId/courierId non null, quindi il Telegram
+  // parte esclusivamente verso chi è davvero assegnato.
   const [cleaningsResult, couriersResult] = await Promise.all([
-    cleanings.length > 0
+    assignedCleanings > 0
       ? callWorker(workerUrl, "/notify-tomorrow")
       : Promise.resolve<NotifyOutcome | null>(null),
-    deliveries.length > 0
+    assignedDeliveries > 0
       ? callWorker(workerUrl, "/notify-couriers-tomorrow")
       : Promise.resolve<NotifyOutcome | null>(null),
   ])

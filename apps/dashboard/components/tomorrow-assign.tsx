@@ -64,10 +64,12 @@ export function TomorrowAssign({
   const allDeliveriesAssigned =
     deliveryCount === 0 || deliveryAssignedCount === deliveryCount
 
-  const canConfirm =
-    (cleaningCount > 0 || deliveryCount > 0) &&
-    allCleaningsAssigned &&
-    allDeliveriesAssigned
+  // Almeno 1 cleaning o delivery con assegnazione valida: l'invio è consentito
+  // anche con assegnazione parziale (le non assegnate attendono un 2° round).
+  const cleaningsWithAssignment = cleanings.filter((c) => !!c.cleanerId).length
+  const deliveriesWithAssignment = deliveries.filter((d) => !!d.courierId).length
+  const totalAssigned = cleaningsWithAssignment + deliveriesWithAssignment
+  const canConfirm = totalAssigned > 0
 
   function patchCleaningLocal(id: string, patch: Partial<TomorrowCleaning>) {
     setCleanings((prev) =>
@@ -405,7 +407,14 @@ export function TomorrowAssign({
         </section>
       ) : null}
 
-      <div className="sticky bottom-4 flex justify-end">
+      <div className="sticky bottom-4 flex flex-col items-end">
+        {totalAssigned > 0 && totalAssigned < cleaningCount + deliveryCount ? (
+          <p className="mb-2 text-sm text-amber-600">
+            ⚠️ Invierai a {totalAssigned} di {cleaningCount + deliveryCount}.
+            Restano {cleaningCount + deliveryCount - totalAssigned} non
+            assegnati: puoi tornare più tardi a completare gli altri.
+          </p>
+        ) : null}
         <Button
           type="button"
           onClick={handleConfirm}
@@ -420,7 +429,8 @@ export function TomorrowAssign({
           ) : (
             <>
               <Send className="size-4" />
-              Conferma e invia Telegram
+              Conferma e invia ({totalAssigned} di{" "}
+              {cleaningCount + deliveryCount})
             </>
           )}
         </Button>
