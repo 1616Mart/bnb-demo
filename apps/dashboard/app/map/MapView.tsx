@@ -16,6 +16,7 @@ import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { demoAction } from "@/lib/demo"
 import { cn } from "@/lib/utils"
 
 type GeocodeStatus =
@@ -153,47 +154,15 @@ export function MapView() {
 
   async function saveCoords(
     aptId: string,
-    latitude: number,
-    longitude: number,
+    _latitude: number,
+    _longitude: number,
   ) {
-    setSavingId(aptId)
-    try {
-      const res = await fetch(`/api/apartments/${aptId}/coordinates`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ latitude, longitude }),
-      })
-      const j = (await res.json()) as {
-        success: boolean
-        data?: ApartmentMap
-        error?: string
-      }
-      if (!j.success || !j.data) {
-        toast.error(j.error ?? "Errore salvataggio")
-        return
-      }
-      const updated = j.data
-      toast.success("Coordinate salvate")
-      setApts((prev) => prev.map((a) => (a.id === aptId ? updated : a)))
-      setPickerTargetId((current) => (current === aptId ? null : current))
-      setPendingPick((current) =>
-        current && current.aptId === aptId ? null : current,
-      )
-      setSearchQuery((prev) => {
-        const next = { ...prev }
-        delete next[aptId]
-        return next
-      })
-      setSearchResults((prev) => {
-        const next = { ...prev }
-        delete next[aptId]
-        return next
-      })
-    } catch {
-      toast.error("Errore di rete")
-    } finally {
-      setSavingId(null)
-    }
+    // VERSIONE DEMO: nessun salvataggio reale delle coordinate.
+    demoAction()
+    setPickerTargetId((current) => (current === aptId ? null : current))
+    setPendingPick((current) =>
+      current && current.aptId === aptId ? null : current,
+    )
   }
 
   function handleMapClick(lat: number, lon: number) {

@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
 import {
   DndContext,
   type DragEndEvent,
@@ -20,9 +19,9 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { GripVertical, Loader2 } from "lucide-react"
-import { toast } from "sonner"
 
 import { Card, CardContent } from "@/components/ui/card"
+import { demoAction } from "@/lib/demo"
 import { cn } from "@/lib/utils"
 
 export type PriorityItem = {
@@ -40,7 +39,6 @@ type Props = {
 const SAVE_DEBOUNCE_MS = 500
 
 export function PriorityList({ initialItems }: Props) {
-  const router = useRouter()
   const [items, setItems] = useState<PriorityItem[]>(initialItems)
   const [saving, setSaving] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -65,33 +63,11 @@ export function PriorityList({ initialItems }: Props) {
     }),
   )
 
-  async function persist(order: PriorityItem[]) {
+  async function persist(_order: PriorityItem[]) {
+    // VERSIONE DEMO: il riordino resta locale. Nessuna scrittura reale.
     setSaving(true)
-    try {
-      const payload = {
-        items: order.map((it, idx) => ({
-          apartmentId: it.id,
-          priority: idx + 1,
-        })),
-      }
-      const res = await fetch("/api/apartments/priorities", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      })
-      const data: { success: boolean; error?: string } = await res
-        .json()
-        .catch(() => ({ success: false }))
-      if (!res.ok || !data.success) {
-        toast.error(data.error ?? "Errore durante il salvataggio")
-        return
-      }
-      router.refresh()
-    } catch {
-      toast.error("Errore di rete")
-    } finally {
-      setSaving(false)
-    }
+    demoAction()
+    setSaving(false)
   }
 
   function scheduleSave(order: PriorityItem[]) {

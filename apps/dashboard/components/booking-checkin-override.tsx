@@ -1,10 +1,9 @@
 "use client"
 
 import { useId, useState } from "react"
-import { useRouter } from "next/navigation"
 import { Loader2 } from "lucide-react"
-import { toast } from "sonner"
 
+import { demoAction } from "@/lib/demo"
 import { cn } from "@/lib/utils"
 
 type OverrideChoice = "default" | "yes" | "no"
@@ -30,43 +29,16 @@ export function BookingCheckinOverride({
   apartmentDefault,
   currentOverride,
 }: Props) {
-  const router = useRouter()
   const groupName = useId()
   const [choice, setChoice] = useState<OverrideChoice>(() =>
     choiceFrom(currentOverride),
   )
-  const [saving, setSaving] = useState(false)
+  const [saving] = useState(false)
 
-  async function persist(next: OverrideChoice) {
-    const prev = choice
+  function persist(next: OverrideChoice) {
+    // VERSIONE DEMO: nessuna scrittura reale. La selezione è solo locale.
     setChoice(next)
-    setSaving(true)
-    try {
-      const res = await fetch(
-        `/api/bookings/${bookingId}/checkin-override`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            inPersonCheckInOverride: valueFromChoice(next),
-          }),
-        },
-      )
-      const data: { success: boolean; error?: string } = await res
-        .json()
-        .catch(() => ({ success: false }))
-      if (!res.ok || !data.success) {
-        toast.error(data.error ?? "Errore salvataggio")
-        setChoice(prev)
-        return
-      }
-      router.refresh()
-    } catch {
-      toast.error("Errore di rete")
-      setChoice(prev)
-    } finally {
-      setSaving(false)
-    }
+    demoAction()
   }
 
   const options: Array<{ value: OverrideChoice; label: string }> = [

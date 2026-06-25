@@ -8,6 +8,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { demoAction } from "@/lib/demo"
 import { cn } from "@/lib/utils"
 
 type Props = {
@@ -61,49 +62,8 @@ export function LinenLocationsEditor({
   async function handleSave() {
     if (!dirty || submitting) return
     setSubmitting(true)
-    try {
-      const payload = {
-        cleanLinenLocation: cleanValue.trim().length === 0 ? null : cleanValue,
-        dirtyLinenLocation: dirtyValue.trim().length === 0 ? null : dirtyValue,
-      }
-      const res = await fetch(
-        `/api/apartments/${apartmentId}/linen-locations`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        },
-      )
-      const data: {
-        success: boolean
-        data?: {
-          cleanLinenLocation: string | null
-          dirtyLinenLocation: string | null
-          airtableSynced?: boolean
-        }
-        error?: string
-      } = await res.json().catch(() => ({ success: false }))
-      if (!res.ok || !data.success || !data.data) {
-        toast.error(data.error ?? "Errore durante il salvataggio")
-        return
-      }
-      const c = norm(data.data.cleanLinenLocation)
-      const d = norm(data.data.dirtyLinenLocation)
-      setCleanBaseline(c)
-      setDirtyBaseline(d)
-      setCleanValue(c)
-      setDirtyValue(d)
-      toast.success(
-        data.data.airtableSynced === false
-          ? "Salvato (Airtable non aggiornato — controlla colonne)"
-          : "Posizioni biancheria salvate",
-      )
-      router.refresh()
-    } catch {
-      toast.error("Errore di rete")
-    } finally {
-      setSubmitting(false)
-    }
+    demoAction()
+    setSubmitting(false)
   }
 
   return (

@@ -16,16 +16,16 @@ type AirtableEnv = {
 }
 
 function readEnv(): AirtableEnv {
-  const token = process.env.AIRTABLE_TOKEN
-  const baseId = process.env.AIRTABLE_BASE_ID
-  const apartmentsTable = process.env.AIRTABLE_TABLE_APARTMENTS
-  const cleanersTable = process.env.AIRTABLE_TABLE_CLEANERS
-  if (!token || !baseId || !apartmentsTable || !cleanersTable) {
-    throw new Error(
-      "Airtable env vars mancanti (AIRTABLE_TOKEN, AIRTABLE_BASE_ID, AIRTABLE_TABLE_APARTMENTS, AIRTABLE_TABLE_CLEANERS)",
-    )
+  // VERSIONE DEMO STATICA: nessuna integrazione Airtable reale. Le scritture
+  // sono disattivate lato client (mostrano un toast), quindi queste funzioni
+  // non vengono mai invocate. Usiamo valori dummy come fallback per evitare
+  // qualsiasi dipendenza hard da variabili d'ambiente.
+  return {
+    token: process.env.AIRTABLE_TOKEN ?? "demo",
+    baseId: process.env.AIRTABLE_BASE_ID ?? "demo",
+    apartmentsTable: process.env.AIRTABLE_TABLE_APARTMENTS ?? "demo",
+    cleanersTable: process.env.AIRTABLE_TABLE_CLEANERS ?? "demo",
   }
-  return { token, baseId, apartmentsTable, cleanersTable }
 }
 
 let cachedBase: ReturnType<Airtable["base"]> | null = null

@@ -1,12 +1,12 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
 import { CheckCircle2, Circle, Loader2, Send } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { demoAction } from "@/lib/demo"
 import { Input } from "@/components/ui/input"
 import type {
   TomorrowCleaner,
@@ -41,12 +41,11 @@ export function TomorrowAssign({
   couriers,
   dateLabel,
 }: Props) {
-  const router = useRouter()
   const [cleanings, setCleanings] = useState(initialCleanings)
   const [deliveries, setDeliveries] = useState(initialDeliveries)
-  const [savingCleaningId, setSavingCleaningId] = useState<string | null>(null)
-  const [savingDeliveryId, setSavingDeliveryId] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState(false)
+  const [savingCleaningId] = useState<string | null>(null)
+  const [savingDeliveryId] = useState<string | null>(null)
+  const [confirming] = useState(false)
 
   const cleaningCount = cleanings.length
   const cleaningAssignedCount = useMemo(
@@ -83,64 +82,21 @@ export function TomorrowAssign({
     )
   }
 
+  // VERSIONE DEMO: nessuna scrittura reale. L'assegnazione di cleaner/fattorino
+  // e dell'orario resta locale (ottimistica); il toast informativo compare alla
+  // conferma finale.
   async function persistCleaning(
-    cleaning: TomorrowCleaning,
-    next: { cleanerId: string | null; time: string | null },
+    _cleaning: TomorrowCleaning,
+    _next: { cleanerId: string | null; time: string | null },
   ) {
-    setSavingCleaningId(cleaning.id)
-    try {
-      const res = await fetch(`/api/tomorrow/${cleaning.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(next),
-      })
-      const data: {
-        success: boolean
-        data?: { cleanerName: string | null; scheduledFor: string; time: string }
-        error?: string
-      } = await res.json().catch(() => ({ success: false }))
-      if (!res.ok || !data.success || !data.data) {
-        toast.error(data.error ?? "Errore durante il salvataggio")
-        return
-      }
-      patchCleaningLocal(cleaning.id, {
-        cleanerName: data.data.cleanerName,
-        scheduledFor: data.data.scheduledFor,
-        time: data.data.time,
-      })
-    } catch {
-      toast.error("Errore di rete")
-    } finally {
-      setSavingCleaningId(null)
-    }
+    /* no-op in demo */
   }
 
   async function persistDelivery(
-    delivery: TomorrowDelivery,
-    next: { courierId: string | null },
+    _delivery: TomorrowDelivery,
+    _next: { courierId: string | null },
   ) {
-    setSavingDeliveryId(delivery.id)
-    try {
-      const res = await fetch(`/api/tomorrow/${delivery.id}/courier`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(next),
-      })
-      const data: {
-        success: boolean
-        data?: { courierName: string | null }
-        error?: string
-      } = await res.json().catch(() => ({ success: false }))
-      if (!res.ok || !data.success || !data.data) {
-        toast.error(data.error ?? "Errore durante il salvataggio")
-        return
-      }
-      patchDeliveryLocal(delivery.id, { courierName: data.data.courierName })
-    } catch {
-      toast.error("Errore di rete")
-    } finally {
-      setSavingDeliveryId(null)
-    }
+    /* no-op in demo */
   }
 
   function handleCleanerChange(cleaning: TomorrowCleaning, value: string) {
@@ -182,44 +138,9 @@ export function TomorrowAssign({
     void persistDelivery(delivery, { courierId })
   }
 
-  async function handleConfirm() {
-    setConfirming(true)
-    try {
-      const res = await fetch("/api/tomorrow/confirm", { method: "POST" })
-      const data: {
-        success: boolean
-        error?: string
-        data?: {
-          cleanings: { notified: number; candidates: number } | null
-          couriers: { notified: number; candidates: number } | null
-        }
-      } = await res.json().catch(() => ({ success: false }))
-      if (!res.ok || !data.success) {
-        toast.error(data.error ?? "Errore durante la conferma")
-        return
-      }
-      const parts: string[] = []
-      if (data.data?.cleanings) {
-        parts.push(
-          `Cleaner ${data.data.cleanings.notified}/${data.data.cleanings.candidates}`,
-        )
-      }
-      if (data.data?.couriers) {
-        parts.push(
-          `Fattorini ${data.data.couriers.notified}/${data.data.couriers.candidates}`,
-        )
-      }
-      toast.success(
-        parts.length > 0
-          ? `Notifiche inviate: ${parts.join(" · ")}`
-          : "Notifiche inviate",
-      )
-      router.refresh()
-    } catch {
-      toast.error("Errore di rete")
-    } finally {
-      setConfirming(false)
-    }
+  function handleConfirm() {
+    // VERSIONE DEMO: l'invio delle notifiche è disattivato.
+    demoAction()
   }
 
   if (cleaningCount === 0 && deliveryCount === 0) {

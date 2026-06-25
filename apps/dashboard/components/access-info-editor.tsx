@@ -7,6 +7,7 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
+import { demoAction } from "@/lib/demo"
 import { cn } from "@/lib/utils"
 
 type Props = {
@@ -45,33 +46,8 @@ export function AccessInfoEditor({ apartmentId, initialAccessInfo }: Props) {
   async function handleSave() {
     if (!dirty || submitting) return
     setSubmitting(true)
-    try {
-      const trimmed = value.trim()
-      const payload = { accessInfo: trimmed.length === 0 ? null : value }
-      const res = await fetch(`/api/apartments/${apartmentId}/access`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      })
-      const data: {
-        success: boolean
-        data?: { accessInfo: string | null }
-        error?: string
-      } = await res.json().catch(() => ({ success: false }))
-      if (!res.ok || !data.success) {
-        toast.error(data.error ?? "Errore durante il salvataggio")
-        return
-      }
-      const saved = normalize(data.data?.accessInfo ?? null)
-      setBaseline(saved)
-      setValue(saved)
-      toast.success("Info accesso salvate")
-      router.refresh()
-    } catch {
-      toast.error("Errore di rete")
-    } finally {
-      setSubmitting(false)
-    }
+    demoAction()
+    setSubmitting(false)
   }
 
   const isEmpty = baseline.trim().length === 0

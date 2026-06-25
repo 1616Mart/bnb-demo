@@ -22,6 +22,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { demoAction } from "@/lib/demo"
 import { cn } from "@/lib/utils"
 
 type Props = {
@@ -39,27 +40,9 @@ export function CourierRowActions({ courierId, courierName, hasPin }: Props) {
 
   async function handleRegenerate() {
     setPinSubmitting(true)
-    try {
-      const res = await fetch(`/api/couriers/${courierId}/regenerate-pin`, {
-        method: "POST",
-      })
-      const data: {
-        success: boolean
-        data?: { pin: string }
-        error?: string
-      } = await res.json().catch(() => ({ success: false }))
-      if (!res.ok || !data.success || !data.data) {
-        toast.error(data.error ?? "Errore durante la rigenerazione")
-        return
-      }
-      toast.success(`Nuovo PIN: ${data.data.pin}`)
-      setPinOpen(false)
-      router.refresh()
-    } catch {
-      toast.error("Errore di rete")
-    } finally {
-      setPinSubmitting(false)
-    }
+    demoAction()
+    setPinOpen(false)
+    setPinSubmitting(false)
   }
 
   return (

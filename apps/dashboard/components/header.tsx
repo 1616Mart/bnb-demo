@@ -5,10 +5,10 @@ import { usePathname } from "next/navigation"
 import { Loader2, RefreshCw } from "lucide-react"
 import { formatDistanceToNow } from "date-fns"
 import { it } from "date-fns/locale"
-import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { demoAction } from "@/lib/demo"
 
 type SyncStatus = {
   offline: boolean
@@ -68,30 +68,10 @@ export function Header() {
     return () => clearInterval(id)
   }, [refresh])
 
-  async function handleTrigger() {
+  function handleTrigger() {
+    // VERSIONE DEMO: la sincronizzazione reale è disattivata.
     if (triggering) return
-    setTriggering(true)
-    try {
-      const res = await fetch("/api/sync/trigger", { method: "POST" })
-      const data: { success: boolean; error?: string } = await res
-        .json()
-        .catch(() => ({ success: false, error: "Risposta non valida" }))
-      if (res.status === 202 && data.success) {
-        toast.success("Sync avviato.")
-        void refresh()
-      } else if (res.status === 409) {
-        toast.info(data.error ?? "Sync già in corso")
-        void refresh()
-      } else if (res.status === 503) {
-        toast.error(data.error ?? "Worker offline")
-      } else {
-        toast.error(data.error ?? "Errore avvio sync")
-      }
-    } catch {
-      toast.error("Errore di rete")
-    } finally {
-      setTriggering(false)
-    }
+    demoAction()
   }
 
   return (

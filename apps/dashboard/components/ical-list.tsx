@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { demoAction } from "@/lib/demo"
 import {
   Select,
   SelectContent,
@@ -89,26 +90,11 @@ export function IcalList({ apartmentId, initialIcals }: Props) {
     router.refresh()
   }
 
-  async function handleConfirmDelete() {
+  function handleConfirmDelete() {
+    // VERSIONE DEMO: nessuna eliminazione reale.
     if (!deleting) return
-    try {
-      const res = await fetch(`/api/icals/${deleting.id}`, {
-        method: "DELETE",
-      })
-      const data: { success: boolean; error?: string } = await res
-        .json()
-        .catch(() => ({ success: false }))
-      if (!res.ok || !data.success) {
-        toast.error(data.error ?? "Errore durante l'eliminazione")
-        return
-      }
-      setIcals((prev) => prev.filter((i) => i.id !== deleting.id))
-      toast.success("Feed eliminato")
-      setDeleting(null)
-      router.refresh()
-    } catch {
-      toast.error("Errore di rete")
-    }
+    demoAction()
+    setDeleting(null)
   }
 
   const sorted = [...icals].sort((a, b) => a.source.localeCompare(b.source))
@@ -274,35 +260,11 @@ function IcalFormDialog({
       return
     }
 
+    // VERSIONE DEMO: nessun salvataggio reale del feed iCal.
     setSubmitting(true)
-    try {
-      const res = isEdit
-        ? await fetch(`/api/icals/${editing!.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(parsed.data),
-          })
-        : await fetch(`/api/apartments/${apartmentId}/icals`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(parsed.data),
-          })
-      const data: {
-        success: boolean
-        data?: SerializedIcalUrl
-        error?: string
-      } = await res.json().catch(() => ({ success: false }))
-      if (!res.ok || !data.success || !data.data) {
-        toast.error(data.error ?? "Errore durante il salvataggio")
-        return
-      }
-      toast.success(isEdit ? "Feed aggiornato" : "Feed aggiunto")
-      onSaved(data.data, isEdit ? "edit" : "create")
-    } catch {
-      toast.error("Errore di rete")
-    } finally {
-      setSubmitting(false)
-    }
+    demoAction()
+    onOpenChange(false)
+    setSubmitting(false)
   }
 
   const sourceOptions = ICAL_SOURCES.filter(

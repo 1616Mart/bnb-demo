@@ -1,12 +1,11 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Loader2 } from "lucide-react"
 import { useForm } from "react-hook-form"
-import { toast } from "sonner"
 
+import { demoAction } from "@/lib/demo"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -66,7 +65,6 @@ export function ApartmentForm({
   onSuccess,
   onCancel,
 }: Props) {
-  const router = useRouter()
   const [submitting, setSubmitting] = useState(false)
 
   const form = useForm<ApartmentFormValues>({
@@ -78,39 +76,11 @@ export function ApartmentForm({
     if (initialValues) form.reset(initialValues)
   }, [initialValues, form])
 
-  async function onSubmit(values: ApartmentFormValues) {
+  async function onSubmit(_values: ApartmentFormValues) {
     setSubmitting(true)
-    try {
-      const url =
-        mode === "create"
-          ? "/api/apartments"
-          : `/api/apartments/${apartmentPrismaId}`
-      const method = mode === "create" ? "POST" : "PATCH"
-
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
-      })
-      const data: { success: boolean; error?: string } = await res
-        .json()
-        .catch(() => ({ success: false, error: "Risposta non valida" }))
-
-      if (!res.ok || !data.success) {
-        toast.error(data.error ?? "Errore durante il salvataggio")
-        setSubmitting(false)
-        return
-      }
-
-      toast.success(
-        mode === "create" ? "Appartamento creato" : "Appartamento aggiornato",
-      )
-      router.refresh()
-      onSuccess?.()
-    } catch {
-      toast.error("Errore di rete")
-      setSubmitting(false)
-    }
+    demoAction()
+    onSuccess?.()
+    setSubmitting(false)
   }
 
   return (

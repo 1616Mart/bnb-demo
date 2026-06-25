@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { demoAction } from "@/lib/demo"
 
 type Props = {
   open: boolean
@@ -33,25 +34,9 @@ export function DeleteWarehouseDialog({
 
   async function handleDelete() {
     setSubmitting(true)
-    try {
-      const res = await fetch(`/api/warehouse/${warehouseId}`, {
-        method: "DELETE",
-      })
-      const data: { success: boolean; error?: string } = await res
-        .json()
-        .catch(() => ({ success: false, error: "Risposta non valida" }))
-      if (!res.ok || !data.success) {
-        toast.error(data.error ?? "Errore durante l'archiviazione")
-        setSubmitting(false)
-        return
-      }
-      toast.success("Magazziniere archiviato.")
-      onOpenChange(false)
-      router.refresh()
-    } catch {
-      toast.error("Errore di rete")
-      setSubmitting(false)
-    }
+    demoAction()
+    onOpenChange(false)
+    setSubmitting(false)
   }
 
   return (

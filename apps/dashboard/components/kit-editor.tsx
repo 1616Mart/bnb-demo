@@ -15,6 +15,7 @@ import {
   type SerializedCustomLinenItem,
   type SerializedKitItem,
 } from "@/lib/schemas/kit"
+import { demoAction } from "@/lib/demo"
 import { cn } from "@/lib/utils"
 
 type Props = {
@@ -146,66 +147,8 @@ export function KitEditor({ apartmentId, initialKit, initialCustom = [] }: Props
   async function handleSave() {
     if (!dirty || submitting) return
     setSubmitting(true)
-    try {
-      const requests: Promise<void>[] = []
-
-      if (enumDirty) {
-        const items = LINEN_TYPES.map((t) => ({
-          linenType: t,
-          quantity: values[t],
-        }))
-        requests.push(
-          fetch(`/api/apartments/${apartmentId}/kit`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ items }),
-          }).then(async (res) => {
-            const data: { success: boolean; data?: SerializedKitItem[]; error?: string } =
-              await res.json().catch(() => ({ success: false }))
-            if (!res.ok || !data.success || !data.data) {
-              throw new Error(data.error ?? "Errore salvataggio kit")
-            }
-            const next = toMap(data.data)
-            setBaseline(next)
-            setValues(next)
-          }),
-        )
-      }
-
-      if (customIsDirty) {
-        const items = customRows.map((r) => ({
-          name: r.name,
-          quantity: r.quantity,
-        }))
-        requests.push(
-          fetch(`/api/apartments/${apartmentId}/custom-linen`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ items }),
-          }).then(async (res) => {
-            const data: {
-              success: boolean
-              data?: SerializedCustomLinenItem[]
-              error?: string
-            } = await res.json().catch(() => ({ success: false }))
-            if (!res.ok || !data.success || !data.data) {
-              throw new Error(data.error ?? "Errore salvataggio voci custom")
-            }
-            const next = toRows(data.data)
-            setCustomBaseline(next)
-            setCustomRows(next)
-          }),
-        )
-      }
-
-      await Promise.all(requests)
-      toast.success("Kit biancheria salvato")
-      router.refresh()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Errore di rete")
-    } finally {
-      setSubmitting(false)
-    }
+    demoAction()
+    setSubmitting(false)
   }
 
   return (

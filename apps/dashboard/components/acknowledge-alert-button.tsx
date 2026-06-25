@@ -6,6 +6,7 @@ import { Check, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { buttonVariants } from "@/components/ui/button"
+import { demoAction } from "@/lib/demo"
 import { cn } from "@/lib/utils"
 
 type Props = {
@@ -18,22 +19,8 @@ export function AcknowledgeAlertButton({ alertId }: Props) {
 
   async function handle() {
     setSubmitting(true)
-    try {
-      const res = await fetch(`/api/alerts/${alertId}`, { method: "PATCH" })
-      const data: { success: boolean; error?: string } = await res
-        .json()
-        .catch(() => ({ success: false, error: "Risposta non valida" }))
-      if (!res.ok || !data.success) {
-        toast.error(data.error ?? "Errore")
-        setSubmitting(false)
-        return
-      }
-      toast.success("Alert segnato come risolto.")
-      router.refresh()
-    } catch {
-      toast.error("Errore di rete")
-      setSubmitting(false)
-    }
+    demoAction()
+    setSubmitting(false)
   }
 
   return (

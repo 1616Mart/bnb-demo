@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { demoAction } from "@/lib/demo"
 
 type Props = {
   hostId: string
@@ -28,27 +29,9 @@ export function HostRegeneratePinButton({ hostId, hostName, hasPin }: Props) {
 
   async function handleRegenerate() {
     setSubmitting(true)
-    try {
-      const res = await fetch(`/api/hosts/${hostId}/regenerate-pin`, {
-        method: "POST",
-      })
-      const data: {
-        success: boolean
-        data?: { pin: string }
-        error?: string
-      } = await res.json().catch(() => ({ success: false }))
-      if (!res.ok || !data.success || !data.data) {
-        toast.error(data.error ?? "Errore durante la rigenerazione")
-        return
-      }
-      toast.success(`Nuovo PIN: ${data.data.pin}`)
-      setOpen(false)
-      router.refresh()
-    } catch {
-      toast.error("Errore di rete")
-    } finally {
-      setSubmitting(false)
-    }
+    demoAction()
+    setOpen(false)
+    setSubmitting(false)
   }
 
   return (
